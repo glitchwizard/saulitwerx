@@ -136,8 +136,9 @@
 })
 
 // A terminal command or program output. `label` names the panel. Panels
-// up to 24 lines stay on one page, so a label is never stranded at a page
-// foot; longer ones may break.
+// up to 24 lines stay on one page; longer ones may break, and their label is
+// sticky, so it moves with the panel's first lines rather than being stranded
+// at a page foot.
 #let term-block(label: "Terminal", body) = block(
   width: 100%,
   breakable: type(body) != str or body.split("\n").len() > 24,
@@ -145,7 +146,7 @@
   {
     block(
       width: 100%, spacing: 0pt, fill: rgb("#2b3340"), radius: (top: 3pt),
-      inset: (x: 9pt, y: 4pt),
+      inset: (x: 9pt, y: 4pt), sticky: true,
       text(font: sans, size: 7pt, weight: "semibold", fill: rgb("#c3cad6"), tracking: 0.05em, upper(label)),
     )
     block(

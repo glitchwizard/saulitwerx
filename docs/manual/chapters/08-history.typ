@@ -291,12 +291,12 @@ As a part grows, its parameter table collects names you no longer need, and size
   [Run the sample:
   #term-block("cargo run -p swx-core --example parameter_cleanup")
   The table starts with the plate's width `d0` = 50.8 mm, its depth, a formula `half` = `d0 / 2`, a `spare` that nothing uses, and an angle `tilt` = 90°. The extrude `Extrude1` reads `depth`.
-  #term-block(label: "Output", "start:\n  name    value     unit  formula\n  d0       50.8000  mm\n  depth     6.0000  mm\n  half     25.4000  mm    d0 / 2\n  spare     3.0000  mm\n  tilt     90.0000  deg\nafter the unit changes:\n  name    value     unit  formula\n  d0        2.0000  in\n  depth     6.0000  mm\n  half      2.5400  cm    d0 / 2\n  spare     3.0000  mm\n  tilt      1.5708  rad\nafter deleting spare:\n  name    value     unit  formula\n  d0        2.0000  in\n  depth     6.0000  mm\n  half      2.5400  cm    d0 / 2\n  tilt      1.5708  rad\ndelete d0 -> error: `d0` is a model parameter: it belongs to its dimension\n    and can't be deleted\ndelete depth -> error: parameter `depth` is still used by `Extrude1`\ndepth in furlong -> error: unknown unit `furlong`: use mm, cm, m, in, ft,\n    deg, rad, or no unit\ndepth in deg -> error: expression for `depth` gives angle, but its unit\n    expects length")
+  #term-block(label: "Output", "start:\n  name    value     unit  formula\n  d0       50.8000  mm\n  depth     6.0000  mm\n  half     25.4000  mm    d0 / 2\n  spare     3.0000  mm\n  tilt     90.0000  deg\nafter the unit changes:\n  name    value     unit  formula\n  d0        2.0000  in\n  depth     6.0000  mm\n  half      2.5400  cm    d0 / 2\n  spare     3.0000  mm\n  tilt      1.5708  rad\nafter deleting spare:\n  name    value     unit  formula\n  d0        2.0000  in\n  depth     6.0000  mm\n  half      2.5400  cm    d0 / 2\n  tilt      1.5708  rad\ndelete d0 -> error: `d0` is a model parameter: it belongs to its dimension\n    and can't be deleted\ndelete depth -> error: parameter `depth` is still used by `Extrude1`\ndepth in furlong -> error: unknown unit `furlong`: use mm, cm, m, in, ft,\n    deg, rad, or no unit\ndepth in deg -> error: can't change the unit of `depth` from mm (length) to\n    deg (angle): they measure different things")
   Four long lines are wrapped here to fit the page.],
   [Read the table after the unit changes. `d0` is now 2 in, which is the same 50.8 mm. `tilt` is 1.5708 rad, which is the same 90°.],
   [Look at `half`. It keeps its formula, `d0 / 2`, and is worked out again in its new unit: half of 2 in is 1 in, which is 2.54 cm. Changing `d0`'s unit didn't change `half` either, because the width it stands for is the same.],
   [Read the table after deleting `spare`. It is gone, and nothing else changed.],
-  [Read the four errors. `d0` is a model parameter, so it stays with its dimension. `depth` is still read by `Extrude1`; the message lists every formula and feature that reads it, including rolled-back features. `furlong` isn't a unit Saulitwerx knows. And `depth` is a length, so it can't be shown in degrees. Each time, the table is left exactly as it was.],
+  [Read the four errors. `d0` is a model parameter, so it stays with its dimension. `depth` is still read by `Extrude1`; the message lists every formula and feature that reads it, including rolled-back features. `furlong` isn't a unit Saulitwerx knows. And `depth` is a length, so it can't be shown in degrees: the message names both units and the kind of quantity each measures. Each time, the table is left exactly as it was.],
 )
 
 #result[A table with only the parameters the part uses, each shown in the unit you want.]
@@ -316,8 +316,6 @@ A unit must be one of the seven in @sec-ref-expr, or empty for a plain number. @
 
 #tip(title: [To delete a parameter that is in use])[Read the list in the message. Give each formula on it a new formula or a plain number, and point each feature on it at another parameter. Then delete. A parameter used only by another unused parameter goes once that one is gone.]
 
-#caution(title: [The unit-change message talks about an expression])[Changing a length to an angle gives #raw("expression for `depth` gives angle, but its unit expects length"), even when `depth` is a plain number with no formula. It means: the new unit is a different kind of quantity from the old one. Pick a unit of the same kind.]
-
 == Common mistakes
 
 - *Using a parameter before it exists.* Call `set_param` first; otherwise `add_feature` fails with `unknown parameter`.
@@ -330,5 +328,6 @@ A unit must be one of the seven in @sec-ref-expr, or empty for a plain number. @
 - *Using a feature that comes later.* A feature may use only features already in the history and above the end-of-part marker. Otherwise `add_feature` fails with `feature N references feature M which is not earlier in the history`. If `M` is rolled back, roll forward first, or insert the new feature after it.
 - *Using a feature's number as its place.* Once a feature has been inserted above others, numbers and places differ (@sec-roll-back). Search `history()` for the number.
 - *Deleting a parameter that is still used.* #raw("parameter `depth` is still used by `Extrude1`"). Change the formulas and features listed first (@sec-param-tidy).
+- *Changing a unit to one of another kind.* A length takes another length, an angle another angle, and a plain number stays plain. Otherwise `set_param_unit` refuses, saying the two units #raw("measure different things") (@sec-param-tidy).
 - *Typing the converted number as well as the new unit.* `set_param_unit` converts the number for you. Use `set_param` only to change the size itself.
 - *Moving the marker past the end.* `end-of-part position 9 is past the end of the history (6 features)`. The end is `history().len()`.

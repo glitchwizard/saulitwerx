@@ -71,6 +71,10 @@ Every message starts with `swx-qa: `. No picture is written when there is an err
   [`invalid input: no such file: f`], [The STEP file to read doesn't exist.],
   [`invalid input: density must be finite and > 0, got 0`], [`mass_properties` was given a density of zero, below zero or not a number (@sec-measure).],
   [`invalid input: mass properties need a solid; the shape has none`], [The shape is a flat face or holds no solid body, so it has no volume to weigh.],
+  [`invalid input: edge 5 is not circular`], [`circle_of` was given a straight edge, or another edge that isn't part of a circle (@sec-measure).],
+  [`invalid input: circle_of needs an edge or a face, got a vertex`], [A corner has no circle. Give a round edge or a round face.],
+  [`invalid input: vertex 0 has no direction to measure an angle with`], [`angle` was given a corner. Give a flat face, a straight edge or a round face.],
+  [`invalid input: face_area needs a sub-shape of kind Face, got Edge` (or `edge_length … Edge, got …`)], [`face_area` takes a face and `edge_length` an edge. Check the `kind` of the `SubShape` you passed.],
   [`invalid input: adjacent needs two different kinds, got edge and edge`], [`adjacent` was asked for the same kind it starts from. Ask for another kind: the faces or vertices of an edge (@sec-topology).],
   [`invalid input: face index 7 is out of range: the shape has 7 faces`], [The index is past the last sub-shape of its kind. Indices start at 0, so the last is the count minus 1. An index from another shape, or from before a change, can also be out of range (@sec-topology).],
   [`kernel failure: <operation> failed`], [OpenCascade couldn't complete the operation. For a cut, check that the tool solid overlaps the part (@ch-solids). For a `fillet` or a `chamfer`, the size is too large for the faces next to the edges: make it smaller (@sec-fillet-mistakes). For a `shell`, the walls are too thick for the part: keep them under half its narrowest width (@sec-shell-mistakes). For a `draft`, a face can't be tilted, such as one parallel to the neutral plane (@sec-draft-mistakes). For a `loft`, two sections may be in the same place (@sec-loft-mistakes).],
@@ -112,10 +116,10 @@ Every message starts with `swx-qa: `. No picture is written when there is an err
   [`invalid input: the profile's extent along the helix axis (2) must be less than the pitch (1.5), or neighboring turns overlap`], [The profile is as tall as the pitch or taller, along the axis, so each turn would run into the next. Raise the pitch.],
   [`invalid input: helical sweep profile is not a single planar face`, `helical sweep profile has a hole; profiles with holes are not supported`], [Pass one flat face without holes from `make_face`.],
   [`invalid input: work_axis_on needs an edge or a face, got a vertex`], [A work axis was asked of a corner. Give a straight edge or a round face (@sec-work-part).],
-  [`invalid input: Edge 13 is not a straight edge or a cylindrical face` (or `Face …`)], [The edge is curved, or the face isn't round like a cylinder, so it has no single line.],
+  [`invalid input: Edge 13 is not a straight edge or a cylindrical face` (or `Face …`)], [The edge is curved, or the face isn't round like a cylinder, so it has no single line. `angle` gives this too for a curved edge, or a face that is neither flat nor round like a cylinder (@sec-measure).],
   [`invalid input: vertex_point needs a vertex, got a Edge sub-shape` (or `Face`)], [A work point was asked of an edge or a face. Give a vertex.],
   [`invalid input: the planes are not parallel: they have no midplane`], [A midplane needs two parallel planes (@sec-work-mistakes).],
-  [`invalid input: face 1 is not cylindrical`], [A tangent plane was asked of a face that isn't round like a cylinder. Give the round side of a shaft, a boss or a hole (@sec-work-between).],
+  [`invalid input: face 1 is not cylindrical`], [A tangent plane or `circle_of` was asked of a face that isn't round like a cylinder. Give the round side of a shaft, a boss or a hole (@sec-work-between, @sec-measure).],
   [`invalid input: toward is parallel to the cylinder axis: it picks no side`], [The direction given for a tangent plane runs along the cylinder, so it doesn't say which side to touch. Point it out sideways from the axis.],
   [`invalid input: work_plane_tangent needs a face, got a Edge sub-shape` (or `Vertex`), `edge_midpoint needs an edge, got a Face sub-shape` (or `Vertex`)], [A tangent plane needs a face, and a midpoint an edge.],
   [`invalid input: combine needs at least one tool body`], [A combine was given an empty list of tools (@sec-bodies).],
@@ -216,7 +220,7 @@ Any sketch message above can also come from profiles, when the sketch itself is 
   [#raw("expression for `p`: …")], [The formula for `p` doesn't parse, names an unknown parameter, or can't be worked out. The rest is an expression message, below.],
   [#raw("parameter expressions form a cycle: a -> b -> a")], [The formulas would depend on each other in a loop, traced in the message. Make one of them a plain number (@sec-param-formulas).],
   [#raw("expression for `p` gives length^2, but its unit expects length")], [The formula's result is the wrong kind of quantity for the parameter's unit, here an area for a length. A parameter with no unit, or a unit outside the seven, expects `unitless`.],
-  [#raw("expression for `p` gives angle, but its unit expects length")], [From `set_param_unit`, even for a plain number: the new unit is a different kind of quantity from the old one, here an angle for a length. Pick a unit of the same kind (@sec-param-tidy).],
+  [#raw("can't change the unit of `p` from mm (length) to deg (angle): they measure different things")], [From `set_param_unit`: the new unit measures a different kind of quantity from the old one. `no unit (unitless)` stands for an empty unit. Pick a unit of the same kind (@sec-param-tidy).],
   [#raw("`d0` is a model parameter: it belongs to its dimension and can't be deleted")], [Only user parameters can be deleted. A model parameter goes with its dimension.],
   [#raw("parameter `p` is still used by `q`, `Extrude1`")], [Formulas and features, listed, still read `p`. Change them first, then delete (@sec-param-tidy).],
   [#raw("unknown unit `u`: use mm, cm, m, in, ft, deg, rad, or no unit")], [`set_param_unit` takes only these seven units, or an empty one.],
@@ -385,8 +389,7 @@ Every message starts `sltwx: `. Any document-file message above can follow it, w
 - Inference needs a program: there is no drawing with the mouse yet, so nothing is inferred as you move the pointer (@sec-infer).
 - Renaming a parameter doesn't update the sketches bound to it by itself; call `rename_bound` too (@sec-drive-sketch).
 - There are no angle dimensions and no point-to-line distance yet.
-- A part can be weighed with one density for all its bodies, and the distance between shapes or sub-shapes measured, but angles can't be measured yet (@sec-measure).
-- Changing a parameter to a unit of another kind gives a message about an expression, even for a plain number (@sec-param-tidy).
+- A part can be weighed with one density for all its bodies. Distances, angles, lengths, areas and circles are measured from a program, picking faces and edges by number (@sec-measure).
 - Profiles don't split pieces where they cross; crossing pieces are an error.
 - Only built on and tested on Ubuntu Linux.
 - An imported STEP file becomes one shape, and one body however many solids it holds. Its sizes can't be edited, it can't be moved or turned as it comes in, and its faces and edges can't be picked. It can't be linked to the original file, or its file replaced (@sec-files-import).
