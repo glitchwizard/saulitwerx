@@ -122,6 +122,7 @@
     ("Reference face", [For an uneven chamfer, the one of an edge's two faces that its first distance, or its distance and angle, is measured on.]),
     ("Region", [A flat area enclosed by an outer loop, minus any holes inside it.]),
     ("Revolve", [Turning a flat outline around an axis into a round solid.]),
+    ("Radius", [The distance from the center of a circle to its edge, or from the axis of a cylinder to its side; half the diameter.]),
     ("Revolve angle", [How far a revolve turns: a full turn (2π radians, 360°) or part of one.]),
     ("Seam", [An edge where a closed round face, such as the wall of a hole, meets itself.]),
     ("Side face", [A face of an extrude swept by one edge of its outline: a flat wall from a line, a round one from an arc or circle.]),
@@ -169,6 +170,12 @@
 }
 
 = What's new
+
+== 2026-11-28: measure angles, holes and rounds
+
+- *New for developers:* measure the angle between two faces, two edges or a face and an edge; read the radius, center and axis of a hole, a round edge or a rounded corner; and measure the length of an edge and the area of a face (@sec-measure).
+- *Changed:* changing a parameter to a unit of another kind now says so plainly, naming both units, instead of talking about an expression (@sec-param-tidy).
+- Reference: `angle`, `circle_of`, `edge_length`, `face_area`, `Circle`, and a new sample. Help: the new measuring messages and the new unit-change message; the known limitations updated. Glossary: radius. Coming next: splitting by a face.
 
 == 2026-11-27: measure a part, and tidy the parameter table
 
@@ -397,7 +404,7 @@ These are the next items on the public roadmap. None of them works yet. When one
   [Threads], [Model real screw threads, outside on a shaft or inside a hole, built on the helical sweep.],
   [Lasting references], [A feature built on a face or an edge keeps finding it when earlier features change.],
   [More patterns], [Patterns and mirrors of features as well as bodies, and patterns that skip copies.],
-  [Measure angles], [The angle between two faces, two edges or two cylinders' axes.],
+  [Split by a face], [Split a body, or only its faces, with a face of another shape, such as the round side of a cylinder.],
   [Part files], [Save a part with its full history in a document file and open it again, with its cache rebuilt from the history when it is stale.],
   [Desktop app], [A window with a 3D view, a model browser, sketch mode and property panels.],
 )
@@ -462,19 +469,19 @@ Later milestones add assemblies, 2D drawings and exploded views. The full plan i
         [`revolve_feature`], [revolve and combine],
         [`fillet` · `chamfer`], [round / bevel edges],
         [`chamfer_asymmetric`], [bevel by 2 sizes],
-        [`shell`], [hollow, open at faces],
         [`fillet_variable`], [round, 2 radii],
-        [`hole`], [drill any kind of hole],
-        [`metric_coarse`], [thread size by name],
+        [`hole` · `metric_coarse`], [any hole; thread size],
         [`mirror` · `pattern_…`], [copies of a body],
         [`split` · `split_faces`], [cut / divide by a plane],
         [`mass_properties`], [weigh a part],
         [`min_distance`], [gap between shapes],
-        [`draft`], [tilt faces for a mold],
+        [`angle` · `circle_of`], [angle; circle size],
+        [`edge_length` · `face_area`], [length, area],
+        [`shell` · `draft`], [hollow; tilt for a mold],
         [`loft` · `sweep`], [blend / follow a path],
         [`helical_sweep`], [spring, coil],
         [`offset` · `midplane`], [work planes],
-        [`work_plane_on_face`], [plane on a flat face],
+        [`work_plane_on_face`], [plane on a face],
         [`work_axis_on`], [axis on edge, cylinder],
         [`export_step` · `import_step`], [STEP file out / in],
         [`export_stl`], [STL file for printing],

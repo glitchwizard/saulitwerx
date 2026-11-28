@@ -325,7 +325,77 @@ The sample finds the hole's wall and the end face by their bounding boxes (`sub_
 
 #caution(title: [One material for the whole shape])[`mass_properties` uses one density for every body of the shape. To weigh a part made of two materials, weigh each body on its own (`bodies`, @sec-bodies) and add the masses.]
 
-*In Saulitwerx today:* parts can be weighed and distances measured from a program. There is no angle measure yet, and only one closest pair of points is given when several are equally close.
+=== Measure sizes, angles and holes <sec-measure-features>
+
+#idx("angle")#idx("measure an angle")#idx("measure a hole")
+Once a part has holes, rounds and bevels, you'll want to check them. How big is that hole, and exactly where is it? Is the bevel really at 45°? Is the hole square to the face it goes through? Four more calls answer these:
+
+- `circle_of` reads the circle of a round edge or a round face: its #term[radius] (half the width across), its center, and its axis, the line it is round about. A hole's wall, a round rim, the curved face of a rounded corner and the side of a shaft all have one.
+- `angle` measures the angle between two flat faces, between two straight edges, or between a flat face and a straight edge. A round face such as a hole's wall counts as the line of its axis, so you can check that a hole goes straight through.
+- `edge_length` gives the length of an edge, measured along it, so a curved edge counts all the way round.
+- `face_area` gives the area of one face.
+
+A small example. A bevel that cuts 5 mm off both faces of a square corner leans at 45° to each, and its slanted face is 5 × √2 = 7.07 mm wide. On a bracket 40 mm deep, that face covers 7.07 × 40 = 282.84 mm².
+
+// cargo run -p swx-kernel --features occt --example measure_features -- measure
+// swx-qa render --step measure/finished-bracket.step --size 900x700 -o docs/manual/img/measure-features.png
+#shot(
+  "img/measure-features.png",
+  width: 65%,
+  alt: "The L-shaped bracket finished with a rounded inside corner between foot and upright, a slanted bevel along the top of the foot's end, and the round hole in the foot",
+  caption: [The finished bracket. `circle_of` reads the hole (10 mm across) and the inside round (4 mm radius); `angle` shows the bevel leans 45° from the top.],
+  marks: ((40.5%, 71%, [10 mm hole]), (66.5%, 50%, [4 mm round]), (30%, 80%, [45° bevel])),
+) <fig-measure-features>
+
+#task-intro(
+  goal: [Finish the bracket with an inside round and a bevel, then measure its hole, its round, the angles between its faces, an edge and two faces.],
+  needs: [Saulitwerx built with OpenCascade, and `swx-qa` built with it too (@ch-install).],
+  time: [5 minutes.],
+)
+
+#steps(
+  [#block(breakable: false)[Run the second sample program, and tell it to save its part in the same `measure` folder:
+  #term-block("cargo run -p swx-kernel --features occt --example measure_features -- measure")]
+  It rounds the bracket's inside corner by 4 mm and bevels the top of its end by 5 mm (@ch-fillet). Then it prints three circles, five angles, two lengths, two areas, six errors on purpose, and the file it wrote:
+  #term-block(label: "Output", "hole (face 9): diameter 10.00 mm, center (45.00, 20.00, 3.00),\n    axis (0.00, 0.00, 1.00)\nhole rim (edge 10): radius 5.00 mm, center (45.00, 20.00, 6.00),\n    axis (0.00, 0.00, 1.00)\ninside round (face 8): radius 4.00 mm, axis (0.00, 1.00, 0.00)\n    through (10.00, 20.00, 10.00)\ntop to bevel: 45.00° (0.79 rad)\nbevel to end: 45.00° (0.79 rad)\ntop to upright: 90.00° (1.57 rad)\nhole to top: 90.00° (1.57 rad)\nhole to upright: 0.00° (0.00 rad)\nbottom front edge (edge 5): 60.00 mm long\nhole rim: 31.42 mm round\ntop of the foot (face 1): 1721.46 mm²\nbevel (face 2): 282.84 mm²\ncircle of the bottom front edge -> error: invalid input: edge 5 is not\n    circular\ncircle of the top -> error: invalid input: face 1 is not cylindrical\nangle to a corner -> error: invalid input: vertex 0 has no direction to\n    measure an angle with\nangle to the hole rim -> error: invalid input: Edge 10 is not a straight\n    edge or a cylindrical face\narea of an edge -> error: invalid input: face_area needs a sub-shape of\n    kind Face, got Edge\nlength of edge 99 -> error: invalid input: edge index 99 is out of range:\n    the shape has 34 edges\n…  (the geometry engine's file report)\nwrote measure/finished-bracket.step")
+  Nine long lines are wrapped here to fit the page.],
+  [Read the `hole` line. The hole's wall is a round face. Its radius is 5 mm, so the sample prints the diameter, twice the radius: the 10 mm hole you drilled. Its axis points straight up, along z, and passes through x = 45, y = 20: 15 mm from the end and in the middle of the 40 mm depth. For a round face, the center is the point on the axis halfway along the face, here halfway down the 6 mm foot.],
+  [Read the `hole rim` line. The rim is the circle where the hole meets the top face. It gives the same radius and axis, and its center is on the top face, at z = 6.],
+  [Read the `inside round` line. The rounded corner is part of a cylinder with a 4 mm radius. Its axis runs front to back, along y, 4 mm in from the upright and 4 mm above the foot.],
+  [Read the angles. Between two flat faces, `angle` gives how far one face turns from the next, measured between the directions they face. The top faces up and the bevel faces up and outward, so they are 45° apart, and so are the bevel and the end. The top and the upright meet square: 90°.],
+  [Read the last two angles, which use the hole's axis. Between a line and a face, the angle is 0° when the line runs along the face, and 90° when it goes straight through. `hole to top` is 90°, so the hole is square to the top. `hole to upright` is 0°: the hole's axis runs parallel to the upright.],
+  [Read the lengths and areas. The bottom front edge is the full 60 mm of the foot. The rim of a hole 10 mm across is π × 10 = 31.42 mm round. The top of the foot runs from the round to the bevel, 45 × 40 = 1800 mm², less the hole, π × 5² = 78.54 mm²: 1721.46 mm². The bevel is the 282.84 mm² of the example above.],
+  [Read the errors. A straight edge has no circle, and neither has a flat face. A corner has no direction, so it has no angle. A curved edge such as the rim has no single direction either: measure the angle to the hole's wall instead. `face_area` needs a face, and every number must be one the shape has.],
+  [#block(breakable: false)[Draw the finished bracket:
+  #term-block("target/release/swx-qa render --step measure/finished-bracket.step -o finished.png")
+  Open `finished.png`. You should see the bracket of @fig-measure-features.]],
+)
+
+#result[The size and place of every round feature, and the angles, lengths and areas that show the bracket was made as drawn.]
+
+#block(breakable: false)[
+=== How the second sample is built
+
+The program is `crates/swx-kernel/examples/measure_features.rs`. Each call takes the shape and one face or edge of it, and leaves the shape unchanged:
+
+```rust
+let c = k.circle_of(&part, hole_wall)?;   // c.radius, c.center, c.axis
+let a = k.angle(&part, top, &part, bevel)?;  // radians: 0.785…
+let deg = a.to_degrees();                    // 45.0
+let len = k.edge_length(&part, rim)?;        // mm
+let area = k.face_area(&part, top)?;         // mm²
+```
+]
+
+As in the first sample, the faces and edges are found by their bounding boxes, because they can't be picked yet. `angle` can measure between two different shapes too: give each shape with its own face or edge.
+
+#tip(title: [Angles come back in radians])[A full turn is 2π radians, so 90° is 1.5708 rad. Multiply by 180 ÷ π (or call `to_degrees()`) to get degrees.]
+
+#tip(title: [The angle between faces is a turn, not the corner])[`angle` measures how far one face's outward direction turns from the other's. At a square outside corner that is 90°. At the bevel, the top and the bevel are 45° apart, while the metal between them makes a wider corner of 135°: 180° minus the turn.]
+
+#caution(title: [An axis can point either way])[The axis `circle_of` gives can point either way along the line: up or down for the hole. When the direction matters, compare it with one you know, such as the face's normal from `face_plane` (@sec-extrude-to-face).]
+
+*In Saulitwerx today:* parts can be weighed and measured from a program: distances, angles, lengths, areas and circles. When several pairs of points are equally close, only one pair is given.
 
 == Open a STEP file from another program
 

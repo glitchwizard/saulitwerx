@@ -146,3 +146,7 @@ required-features = ["occt"]
 [[example]]
 name = "measure_part"
 required-features = ["occt"]
+
+[[example]]
+name = "measure_features"
+required-features = ["occt"]
