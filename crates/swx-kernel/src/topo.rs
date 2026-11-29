@@ -83,6 +83,16 @@ pub enum Operand {
     B,
 }
 
+/// Which side of the original faces a shell's wall goes, for
+/// [`Kernel::shell_toward`](crate::Kernel::shell_toward).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShellSide {
+    /// The wall grows inward; the outer size is kept (`Kernel::shell`).
+    Inside,
+    /// The wall grows outward; the original faces become the inner faces.
+    Outside,
+}
+
 /// Per-input images and generated sub-shapes of one operation, as returned
 /// by [`Kernel::boolean_tracked`](crate::Kernel::boolean_tracked).
 ///

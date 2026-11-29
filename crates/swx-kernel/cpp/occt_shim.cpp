@@ -1150,6 +1150,39 @@ int swx_occt_fillet_variable(const SwxShape* s, size_t edge, size_t start, doubl
     }
 }
 
+// The thick solid of `s` with the `n` faces given by 0-based
+// TopExp::MapShapes indices in `faces` removed and the remaining faces offset
+// by `offset` (negative: inward), joined by `join` (OCCT reference
+// documentation, BRepOffsetAPI_MakeThickSolid::MakeThickSolidByJoin). Returns
+// -1 if an index is out of range, if OCCT can't build the result, or if the
+// result is not a valid shape. Throws on OCCT failures; the extern "C"
+// callers catch.
+static int thick_solid(const SwxShape* s, const size_t* faces, size_t n, double offset,
+                       GeomAbs_JoinType join, SwxShape** out) {
+    TopTools_IndexedMapOfShape map;
+    TopExp::MapShapes(s->shape, TopAbs_FACE, map);
+    TopTools_ListOfShape closing;
+    for (size_t i = 0; i < n; ++i) {
+        if (faces[i] >= static_cast<size_t>(map.Extent())) {
+            return -1;
+        }
+        closing.Append(map.FindKey(static_cast<int>(faces[i]) + 1));
+    }
+    constexpr double kTolerance = 1.0e-6;
+    BRepOffsetAPI_MakeThickSolid maker;
+    maker.MakeThickSolidByJoin(s->shape, closing, offset, kTolerance, BRepOffset_Skin,
+                               Standard_False, Standard_False, join);
+    maker.Build();
+    if (!maker.IsDone()) {
+        return -1;
+    }
+    const TopoDS_Shape result = maker.Shape();
+    if (result.IsNull() || !BRepCheck_Analyzer(result).IsValid()) {
+        return -1;
+    }
+    return emit(result, out);
+}
+
 // Hollows `s` into a thick solid (OCCT reference documentation,
 // BRepOffsetAPI_MakeThickSolid::MakeThickSolidByJoin): the `n` faces given by
 // 0-based TopExp::MapShapes indices in `faces` are removed, and the remaining
@@ -1163,28 +1196,25 @@ int swx_occt_shell(const SwxShape* s, const size_t* faces, size_t n, double thic
         return -1;
     }
     try {
-        TopTools_IndexedMapOfShape map;
-        TopExp::MapShapes(s->shape, TopAbs_FACE, map);
-        TopTools_ListOfShape closing;
-        for (size_t i = 0; i < n; ++i) {
-            if (faces[i] >= static_cast<size_t>(map.Extent())) {
-                return -1;
-            }
-            closing.Append(map.FindKey(static_cast<int>(faces[i]) + 1));
-        }
-        constexpr double kTolerance = 1.0e-6;
-        BRepOffsetAPI_MakeThickSolid maker;
-        maker.MakeThickSolidByJoin(s->shape, closing, -thickness, kTolerance, BRepOffset_Skin,
-                                   Standard_False, Standard_False, GeomAbs_Arc);
-        maker.Build();
-        if (!maker.IsDone()) {
-            return -1;
-        }
-        const TopoDS_Shape result = maker.Shape();
-        if (result.IsNull() || !BRepCheck_Analyzer(result).IsValid()) {
-            return -1;
-        }
-        return emit(result, out);
+        return thick_solid(s, faces, n, -thickness, GeomAbs_Arc, out);
+    } catch (...) {
+        return -1;
+    }
+}
+
+// Like swx_occt_shell, but the remaining faces are offset by +`thickness`
+// (outward), so the original faces become the inner faces of the wall, with
+// sharp joins (GeomAbs_Intersection: adjacent offset faces are extended to
+// their intersection) between the offset faces. Same OCCT call
+// (BRepOffsetAPI_MakeThickSolid::MakeThickSolidByJoin), same failures. `s`
+// itself is never modified.
+int swx_occt_shell_outward(const SwxShape* s, const size_t* faces, size_t n, double thickness,
+                           SwxShape** out) noexcept {
+    if (s == nullptr || faces == nullptr || out == nullptr || n == 0 || !(thickness > 0.0)) {
+        return -1;
+    }
+    try {
+        return thick_solid(s, faces, n, thickness, GeomAbs_Intersection, out);
     } catch (...) {
         return -1;
     }
