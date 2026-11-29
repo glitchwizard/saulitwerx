@@ -1,0 +1,117 @@
+{
+  "active_task": null,
+  "artifacts": [
+    {
+      "description": "feat(kernel): split the faces of a body by a face of another shape",
+      "ref": "066e911",
+      "task_id": "m6-02d",
+      "type": "commit"
+    }
+  ],
+  "checks": [
+    {
+      "name": "cargo fmt",
+      "passed": true,
+      "required": true,
+      "task_id": "m6-02d",
+      "type": "lint",
+      "verified": true
+    },
+    {
+      "name": "cargo clippy",
+      "passed": true,
+      "required": true,
+      "task_id": "m6-02d",
+      "type": "lint",
+      "verified": true
+    },
+    {
+      "name": "cargo test",
+      "passed": true,
+      "required": true,
+      "task_id": "m6-02d",
+      "type": "test",
+      "verified": true
+    },
+    {
+      "name": "swx-kernel occt clippy",
+      "passed": true,
+      "required": true,
+      "task_id": "m6-02d",
+      "type": "lint",
+      "verified": true
+    },
+    {
+      "name": "swx-kernel occt test",
+      "passed": true,
+      "required": true,
+      "task_id": "m6-02d",
+      "type": "test",
+      "verified": true
+    },
+    {
+      "name": "swx-kernel occt test (plain)",
+      "passed": true,
+      "required": true,
+      "task_id": "m6-02d",
+      "type": "test",
+      "verified": true
+    },
+    {
+      "name": "swx-qa occt clippy",
+      "passed": true,
+      "required": true,
+      "task_id": "m6-02d",
+      "type": "lint",
+      "verified": true
+    },
+    {
+      "name": "swx-qa occt test",
+      "passed": true,
+      "required": true,
+      "task_id": "m6-02d",
+      "type": "test",
+      "verified": true
+    }
+  ],
+  "objective": {
+    "acceptance_criteria": [
+      "`fn split_faces_by_face(&self, s: &Self::Shape, tool: &Self::Shape, face: SubShape) -> Result<Self::Shape, KernelError>` on `Kernel`, documented. The result has the same solids, volume and surface area as `s`, with its faces cut where face `face` of `tool` crosses them. `s` and `tool` are unchanged.",
+      "A `face` whose kind isn't `TopoKind::Face`, or whose index is out of range for `tool`, is `KernelError::InvalidInput`, checked before the backend.",
+      "With `--features occt` (the tool face found by `face_plane`, `sub_shape_bounding_box` or `work_axis_on`, not by a hard-coded index): 1. Box [0,10]³, cylinder side face as above: 1 solid, 10 faces, volume 1000 and surface area 600 (relative 1e-9). One face has bounding box x = 0..4, y = 0..4 at z = 10 (within 1e-6), and its area is 4π (relative 1e-9). 2. Box [0,10]³, top face of the box [−1,11]×[−1,11]×[−5,5]: 1 solid, 10 faces, volume 1000. 3. A face that doesn't touch the box (top face of the box [20,30]×[0,10]×[0,10]): 6 faces, volume 1000. 4. A vertex or edge as `face`, and an out-of-range face index, give `InvalidInput`.",
+      "Any new shim function catches all C++ exceptions, as the others do. Any new `unsafe` is in `swx-kernel::ffi`, with a comment.",
+      "`cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace` pass, and CI's `swx-kernel (occt)` job passes.",
+      "QA report (FACTORY §6b) posted on the PR."
+    ],
+    "completed_at": "2026-11-29T10:28:05.761595818+00:00",
+    "constraints": [],
+    "created_at": "2026-11-29T10:27:26.634088171+00:00",
+    "description": "M6-02d: swx-kernel: split the faces of a body by a face of another shape",
+    "project_id": "saulitwerx",
+    "scope": "",
+    "status": "completed"
+  },
+  "project_id": "saulitwerx",
+  "recent_actions": [],
+  "task_list": [
+    {
+      "actions_count": 0,
+      "artifacts_count": 1,
+      "checks_count": 8,
+      "estimate": "small",
+      "id": "m6-02d",
+      "status": "completed",
+      "title": "Kernel::split_faces_by_face with occt shim and tests (PR #313)",
+      "type": "implement"
+    }
+  ],
+  "tasks": {
+    "active": 0,
+    "blocked": 0,
+    "completed": 1,
+    "planned": 0,
+    "skipped": 0,
+    "total": 1
+  },
+  "think_refs": []
+}
