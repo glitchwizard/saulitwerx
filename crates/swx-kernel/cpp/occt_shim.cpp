@@ -768,6 +768,45 @@ int swx_occt_split_faces(const SwxShape* s, double ox, double oy, double oz, dou
     }
 }
 
+// `s` cut by face `face` (0-based, TopExp::MapShapes order) of `tool`, used
+// as it is (not extended): the General Fuse splitter (BRepAlgoAPI_Splitter;
+// OCCT "Boolean Operations" user guide, Splitter algorithm) with `s` as the
+// argument and the face as the tool, so only `s`'s pieces are kept. A solid
+// is divided only where the face crosses it from boundary to boundary. The
+// result is a compound of the pieces; Rust lists its solids
+// (`Kernel::bodies`). `s` and `tool` are unchanged. Rust checks the face
+// index first (occt.rs); an out-of-range index still fails here.
+int swx_occt_split_by_face(const SwxShape* s, const SwxShape* tool, size_t face,
+                           SwxShape** out) noexcept {
+    if (s == nullptr || tool == nullptr || out == nullptr) {
+        return -1;
+    }
+    try {
+        if (s->shape.IsNull() || tool->shape.IsNull()) {
+            return -1;
+        }
+        TopTools_IndexedMapOfShape faces;
+        TopExp::MapShapes(tool->shape, TopAbs_FACE, faces);
+        if (face >= static_cast<size_t>(faces.Extent())) {
+            return -1;
+        }
+        TopTools_ListOfShape args;
+        args.Append(s->shape);
+        TopTools_ListOfShape tools;
+        tools.Append(faces.FindKey(static_cast<int>(face) + 1));
+        BRepAlgoAPI_Splitter splitter;
+        splitter.SetArguments(args);
+        splitter.SetTools(tools);
+        splitter.Build();
+        if (!splitter.IsDone() || splitter.HasErrors()) {
+            return -1;
+        }
+        return emit(splitter.Shape(), out);
+    } catch (...) {
+        return -1;
+    }
+}
+
 // Data for the revolve input checks, which Rust makes (profile.rs,
 // `check_revolve_profile`). For a planar face `s` and an axis through
 // (ox, oy, oz) with unit direction (dx, dy, dz), writes 8 doubles to `out`:

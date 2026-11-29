@@ -445,6 +445,23 @@ pub trait Kernel {
     /// [`KernelError::InvalidInput`], checked before the backend.
     fn split_faces(&self, s: &Self::Shape, plane: &Workplane) -> Result<Self::Shape, KernelError>;
 
+    /// The solids of `s` after cutting it with face `face` of `tool`, used as
+    /// it is (not extended beyond its bounds). A solid is divided only where
+    /// the face crosses it completely; a face that misses `s` leaves its
+    /// solids as they are. The list is ordered as [`Kernel::bodies`] orders
+    /// solids: by bounding-box minimum (x, then y, then z). `s` and `tool`
+    /// are unchanged.
+    ///
+    /// A `face` whose kind isn't [`TopoKind::Face`], or whose index is out of
+    /// range for `tool`, is [`KernelError::InvalidInput`], checked before the
+    /// backend.
+    fn split_by_face(
+        &self,
+        s: &Self::Shape,
+        tool: &Self::Shape,
+        face: SubShape,
+    ) -> Result<Vec<Self::Shape>, KernelError>;
+
     /// Combines `target` with each of `tools` in turn by `op`: the same
     /// result as `op(op(target, tools[0]), tools[1])…`, in order. The inputs
     /// are unchanged.

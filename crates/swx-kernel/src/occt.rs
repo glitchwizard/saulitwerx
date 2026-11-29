@@ -726,6 +726,25 @@ impl Kernel for OcctKernel {
             .ok_or_else(|| backend("split_faces"))
     }
 
+    fn split_by_face(
+        &self,
+        s: &OcctShape,
+        tool: &OcctShape,
+        face: SubShape,
+    ) -> Result<Vec<OcctShape>, KernelError> {
+        if face.kind != TopoKind::Face {
+            return Err(KernelError::InvalidInput(format!(
+                "split_by_face needs a sub-shape of kind Face, got {:?}",
+                face.kind
+            )));
+        }
+        validate_index(face, self.sub_shape_count(tool, TopoKind::Face)?)?;
+        let pieces = ffi::split_by_face(&s.0, &tool.0, face.index)
+            .map(OcctShape)
+            .ok_or_else(|| backend("split_by_face"))?;
+        self.bodies(&pieces)
+    }
+
     fn combine(
         &self,
         op: BooleanOp,
@@ -1416,6 +1435,75 @@ mod tests {
         K.split_faces(&b, &split_plane([4.0, 0.0, 0.0], [1.0, 0.0, 0.0]))
             .unwrap();
         assert_eq!(K.sub_shape_count(&b, TopoKind::Face).unwrap(), 6);
+    }
+
+    /// The cylinder of radius 4, axis +Z, base center (0, 0, −5), height 20,
+    /// and its side face: it cuts a quarter cylinder out of the box [0,10]³.
+    fn split_cylinder() -> (OcctShape, SubShape) {
+        let c = K.make_cylinder([0.0, 0.0, -5.0], 4.0, 20.0).unwrap();
+        let side = lateral_face(&c);
+        (c, side)
+    }
+
+    #[test]
+    fn split_by_face_cuts_a_quarter_cylinder_out_of_a_box() {
+        let b = unit_box([0.0; 3], 10.0);
+        let (c, side) = split_cylinder();
+        let parts = K.split_by_face(&b, &c, side).unwrap();
+        assert_eq!(parts.len(), 2);
+        let mut volumes: Vec<f64> = parts.iter().map(|p| K.volume(p).unwrap()).collect();
+        volumes.sort_by(f64::total_cmp);
+        assert_volume(volumes[0], 40.0 * PI);
+        assert_volume(volumes[1], 1000.0 - 40.0 * PI);
+        // The inputs are unchanged.
+        assert_volume(K.volume(&b).unwrap(), 1000.0);
+        assert_eq!(K.sub_shape_count(&b, TopoKind::Face).unwrap(), 6);
+        assert_eq!(K.sub_shape_count(&c, TopoKind::Face).unwrap(), 3);
+    }
+
+    #[test]
+    fn split_by_the_top_face_of_a_wider_box_halves_a_box() {
+        let b = unit_box([0.0; 3], 10.0);
+        let tool = K.make_box([-1.0, -1.0, -5.0], [12.0, 12.0, 10.0]).unwrap();
+        let top = planar_face(&tool, 2, 5.0);
+        let parts = K.split_by_face(&b, &tool, top).unwrap();
+        assert_eq!(parts.len(), 2);
+        for p in &parts {
+            assert_volume(K.volume(p).unwrap(), 500.0);
+        }
+        // Ordered as `bodies` orders solids: the lower half first.
+        let bb = K.bounding_box(&parts[0]).unwrap();
+        assert!((bb.min[2] - 0.0).abs() <= 1e-6, "{bb:?}");
+        assert!((bb.max[2] - 5.0).abs() <= 1e-6, "{bb:?}");
+    }
+
+    #[test]
+    fn split_by_a_face_missing_the_box_keeps_it_whole() {
+        let b = unit_box([0.0; 3], 10.0);
+        let tool = K.make_box([20.0, 0.0, 0.0], [10.0, 10.0, 10.0]).unwrap();
+        let top = planar_face(&tool, 2, 10.0);
+        let parts = K.split_by_face(&b, &tool, top).unwrap();
+        assert_eq!(parts.len(), 1);
+        assert_volume(K.volume(&parts[0]).unwrap(), 1000.0);
+    }
+
+    #[test]
+    fn split_by_face_rejects_a_vertex_an_edge_and_an_index_out_of_range() {
+        let b = unit_box([0.0; 3], 10.0);
+        let (c, _) = split_cylinder();
+        for bad in [
+            sub(TopoKind::Vertex, 0),
+            sub(TopoKind::Edge, 0),
+            sub(TopoKind::Face, 3),
+        ] {
+            assert!(
+                matches!(
+                    K.split_by_face(&b, &c, bad),
+                    Err(KernelError::InvalidInput(_))
+                ),
+                "{bad:?}"
+            );
+        }
     }
 
     #[test]

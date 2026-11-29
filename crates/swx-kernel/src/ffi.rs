@@ -85,6 +85,12 @@ extern "C" {
         nz: c_double,
         out: *mut *mut RawShape,
     ) -> c_int;
+    fn swx_occt_split_by_face(
+        s: *const RawShape,
+        tool: *const RawShape,
+        face: usize,
+        out: *mut *mut RawShape,
+    ) -> c_int;
     fn swx_occt_solid_count(s: *const RawShape, out: *mut usize) -> c_int;
     fn swx_occt_solid(s: *const RawShape, index: usize, out: *mut *mut RawShape) -> c_int;
     #[allow(clippy::too_many_arguments)]
@@ -644,6 +650,22 @@ pub(crate) fn split_faces(
             &mut raw,
         )
     };
+    take(status, raw)
+}
+
+/// `s` cut by face `face` (0-based) of `tool`, used as it is: a compound of
+/// the pieces of `s`. `None` for a face index out of range or any failure.
+/// `s` and `tool` are unchanged.
+pub(crate) fn split_by_face(
+    s: &ShapeHandle,
+    tool: &ShapeHandle,
+    face: usize,
+) -> Option<ShapeHandle> {
+    let mut raw = ptr::null_mut();
+    // SAFETY: `s` and `tool` are live handles read-only for the call and not
+    // retained; `face` is a plain value; `raw` is a valid out-pointer that
+    // receives a new, independently owned handle on success.
+    let status = unsafe { swx_occt_split_by_face(s.0.as_ptr(), tool.0.as_ptr(), face, &mut raw) };
     take(status, raw)
 }
 
