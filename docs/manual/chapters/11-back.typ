@@ -171,6 +171,13 @@
 
 = What's new
 
+== 2026-11-29: shell outward, and divide faces along a face
+
+- *New for developers:* shell a solid outward, so the faces you drew become the inside and the walls grow outside them: a case round a board, a cup round a cylinder (@sec-shell-outward).
+- *New for developers:* divide a body's faces along a face of another shape, such as the round side of a cylinder, without cutting the body (@sec-split-by-face).
+- *Pictures:* the same block shelled inward and outward, side by side at one scale.
+- Reference: `shell_toward`, `ShellSide`, `split_faces_by_face`, and two new samples. Help: one new error message, new common mistakes, and the known limitations updated.
+
 == 2026-11-28: measure angles, holes and rounds
 
 - *New for developers:* measure the angle between two faces, two edges or a face and an edge; read the radius, center and axis of a hole, a round edge or a rounded corner; and measure the length of an edge and the area of a face (@sec-measure).
@@ -400,11 +407,11 @@ These are the next items on the public roadmap. None of them works yet. When one
   columns: (auto, 1fr),
   header: ("Soon", "What you'll be able to do"),
   [Extrude from a sketch], [Hand a sketch's region straight to the extrude and the revolve.],
-  [More part features], [Shells with walls of different thicknesses; fillets, chamfers, shells, holes, drafts, lofts, sweeps and work features kept in a part's history.],
+  [More part features], [Shells with walls of different thicknesses, or on both sides of the faces; fillets, chamfers, shells, holes, drafts, lofts, sweeps and work features kept in a part's history.],
   [Threads], [Model real screw threads, outside on a shaft or inside a hole, built on the helical sweep.],
   [Lasting references], [A feature built on a face or an edge keeps finding it when earlier features change.],
   [More patterns], [Patterns and mirrors of features as well as bodies, and patterns that skip copies.],
-  [Split by a face], [Split a body, or only its faces, with a face of another shape, such as the round side of a cylinder.],
+  [Split by a face], [Cut a body into pieces with a face of another shape, such as the round side of a cylinder.],
   [Part files], [Save a part with its full history in a document file and open it again, with its cache rebuilt from the history when it is stale.],
   [Desktop app], [A window with a 3D view, a model browser, sketch mode and property panels.],
 )
