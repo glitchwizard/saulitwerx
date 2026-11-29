@@ -51,7 +51,7 @@ pub use profile::{
 pub use thread::{metric_coarse, MetricThread, METRIC_COARSE};
 pub use topo::{
     BooleanOp, ChamferSize, CombineHistory, EdgeOnFace, ExtrudeHistory, OpHistory, Operand,
-    SubShape, TopoKind,
+    ShellSide, SubShape, TopoKind,
 };
 
 /// A point or vector in model space, `[x, y, z]`.
@@ -317,6 +317,26 @@ pub trait Kernel {
         s: &Self::Shape,
         open: &[SubShape],
         thickness: f64,
+    ) -> Result<Self::Shape, KernelError>;
+
+    /// Hollows `s` like [`Kernel::shell`], with the wall on `side` of the
+    /// original faces.
+    ///
+    /// [`ShellSide::Inside`] gives the same result as [`Kernel::shell`].
+    /// [`ShellSide::Outside`] keeps the original faces (minus `open`) as the
+    /// inner faces and offsets the wall outward by `thickness`, so the
+    /// bounding box grows by `thickness` on every side that isn't open; the
+    /// offset faces meet in sharp edges. The open faces' rim is flush with
+    /// where they were. The inputs [`Kernel::shell`] rejects are
+    /// [`KernelError::InvalidInput`] here too, checked before the backend,
+    /// for both sides. A thickness the backend can't build is an error, and
+    /// `s` is unchanged either way.
+    fn shell_toward(
+        &self,
+        s: &Self::Shape,
+        open: &[SubShape],
+        thickness: f64,
+        side: ShellSide,
     ) -> Result<Self::Shape, KernelError>;
 
     /// Drafts (tilts) the `faces` of `s` by a constant `angle` in radians.
