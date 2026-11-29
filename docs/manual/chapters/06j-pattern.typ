@@ -265,6 +265,48 @@ In the sample, the plane z = 10 runs round the clamp at half its height. It cros
 
 #tip(title: [What the line is for])[Divided faces can be given to a later step one side at a time. A draft, for example, takes a list of faces (@ch-draft): divide the sides at a mold's parting line first, and you can tilt only the faces below it. Find their numbers with the topology report (@sec-topology).]
 
+== Divide faces along a face <sec-split-by-face>
+
+#idx("split, by a face")
+A plane is straight and endless. Often the line you want isn't: a round pad on a top face, or a line that stops at a step. `split_faces_by_face` draws the line with a face of another shape instead, such as the round side of a cylinder or the top of a second block. Every face of your body that the tool face crosses is divided where they meet. As with `split_faces`, the body stays whole, with the same volume and area, and the shapes you gave it are unchanged.
+
+The tool face is used as it is, not stretched: it marks a face only where it reaches. A face it crosses from one edge to another is divided in two. A face it reaches only partway into isn't divided, so it stays one face.
+
+#task-intro(
+  goal: [Mark a circle on a block with a cylinder's side, a line partway round it with the top of a shorter block, and see what a face that misses does.],
+  needs: [Saulitwerx built with OpenCascade (@ch-install).],
+  time: [3 minutes.],
+)
+
+#steps(
+  [#block(breakable: false)[Run the sample program. It makes a block 60 × 30 × 20 mm and divides its faces three ways, then shows two errors on purpose:
+  #term-block("cargo run -p swx-kernel --features occt --example split_by_face")
+  #term-block(label: "Output", "cylinder side  faces 6 -> 8; bodies 1; volume 36000 mm³; area 7200 mm²\nshort top      faces 6 -> 7; bodies 1; volume 36000 mm³; area 7200 mm²\nmissing face   faces 6 -> 6; bodies 1; volume 36000 mm³; area 7200 mm²\nan edge -> error: invalid input: split_faces_by_face needs a face, got a\n    Edge sub-shape\nface 3 -> error: invalid input: face index 3 is out of range: the shape has\n    3 faces")
+  Two long lines are wrapped here to fit the page.]],
+  [Read the `cylinder side` line. A cylinder 20 mm across stands through the middle of the block. Its round side crosses the top and the bottom, and marks a circle on each: a disc and the rest, so the 6 faces become 8. Volume and area don't change.],
+  [Read the `short top` line. The tool is the top face of a block 40 mm long, at half the block's height. It crosses the left end from edge to edge, so that face is divided. It reaches only partway along the front and the back, so those stay whole: 7 faces.],
+  [Read the `missing face` line. The tool face is 100 mm away, crosses nothing, and the faces stay as they were.],
+  [Read the errors. The tool must be a face, numbered in the tool shape: a cylinder has 3 faces, so face 3 doesn't exist. Both are caught before the geometry engine is called.],
+)
+
+#result[A block with a circle marked on its top and bottom, ready to be treated one region at a time, still one solid.]
+
+#block(breakable: false)[
+=== How the sample is built
+
+The program is `crates/swx-kernel/examples/split_by_face.rs`. It finds the cylinder's round side as its only face that isn't flat (`face_plane` refuses curved faces), then divides the block with it:
+
+```rust
+let post = k.make_cylinder([30.0, 15.0, -5.0], 10.0, 30.0)?;
+let side = find_face(&k, &post, |f| k.face_plane(&post, f).is_err())?;
+let circled = k.split_faces_by_face(&block, &post, side)?;
+```
+]
+
+#caution(title: [Nothing to see yet])[`swx-qa render` draws the edges round a face's outline but not the new lines inside a face, so a divided block looks the same as the whole one. Count the faces, as the sample does, or list them with the topology report (@sec-topology).]
+
+*In Saulitwerx today:* a face of another shape can divide faces, but not yet cut a body into pieces; `split` takes only a plane.
+
 == Common mistakes <sec-pattern-mistakes>
 
 #set par(justify: false)
@@ -276,5 +318,7 @@ In the sample, the plane z = 10 runs round the clamp at half its height. It cros
 - *A path with a gap, a circle, or nothing in it.* #raw("invalid input: pattern path: segment 1 doesn't meet segment 0 within 0.0000001"), #raw("pattern path: circles (closed paths) are not supported"), or #raw("pattern path is empty"). A path pattern checks its path by the same rules as a sweep (@sec-sweep-mistakes). Join the pieces end to end, and use an arc instead of a whole circle.
 - *A body away from the path's start.* The copies keep the body's offset from the start, so they follow a line beside the path. Put the body at the start of the path.
 - *A split plane of length zero, or not a number.* #raw("invalid input: split plane normal must be non-zero"), or #raw("split plane origin must be finite, got [NaN, 0.0, 0.0]").
+- *A tool face given as an edge, or numbered in the wrong shape.* #raw("invalid input: split_faces_by_face needs a face, got a Edge sub-shape"), or #raw("face index 3 is out of range: the shape has 3 faces"). Count the tool's faces, not your body's.
+- *Expecting the tool face to reach further.* A tool face divides only what it crosses from edge to edge, and is never extended. Use a bigger tool shape, or a plane (`split_faces`).
 - *Expecting one piece on each side.* A split gives a list for each side; a side can hold several pieces, or none when the plane misses the body. Check the lengths before taking a piece.
 - *Expecting the copies to be joined.* A pattern gives back a list of separate shapes. Cut or join them with `combine` to change your part.

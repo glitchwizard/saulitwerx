@@ -150,3 +150,11 @@ required-features = ["occt"]
 [[example]]
 name = "measure_features"
 required-features = ["occt"]
+
+[[example]]
+name = "shell_outward"
+required-features = ["occt"]
+
+[[example]]
+name = "split_by_face"
+required-features = ["occt"]
