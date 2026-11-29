@@ -432,6 +432,24 @@ pub trait Kernel {
         plane: &Workplane,
     ) -> Result<(Vec<Self::Shape>, Vec<Self::Shape>), KernelError>;
 
+    /// `s` with every face that face `face` of `tool` crosses divided along
+    /// the intersection. The tool face is used as it is, not extended. The
+    /// body stays whole: the result has the same solids, volume and surface
+    /// area, only more faces, edges and vertices. A tool face that crosses no
+    /// face of `s` gives the same face count. Only the solids of `s` are
+    /// kept; a shape with no solid is a [`KernelError::Backend`] error. `s`
+    /// and `tool` are unchanged.
+    ///
+    /// A `face` whose kind isn't [`TopoKind::Face`], or whose index is out of
+    /// range for `tool`, is [`KernelError::InvalidInput`], checked before the
+    /// backend.
+    fn split_faces_by_face(
+        &self,
+        s: &Self::Shape,
+        tool: &Self::Shape,
+        face: SubShape,
+    ) -> Result<Self::Shape, KernelError>;
+
     /// `s` with every face that the infinite plane through `plane.origin`
     /// with normal `plane.normal` crosses divided along the intersection
     /// (`plane.x_dir` is not used). The body stays whole: the result has the
