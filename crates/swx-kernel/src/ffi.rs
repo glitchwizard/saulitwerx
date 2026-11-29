@@ -74,6 +74,12 @@ extern "C" {
         side: c_int,
         out: *mut *mut RawShape,
     ) -> c_int;
+    fn swx_occt_split_faces_by_face(
+        s: *const RawShape,
+        tool: *const RawShape,
+        index: usize,
+        out: *mut *mut RawShape,
+    ) -> c_int;
     #[allow(clippy::too_many_arguments)]
     fn swx_occt_split_faces(
         s: *const RawShape,
@@ -617,6 +623,23 @@ pub(crate) fn split_half(
             &mut raw,
         )
     };
+    take(status, raw)
+}
+
+/// The solids of `s` with every face that face `index` of `tool` (in range,
+/// checked by the caller, `occt.rs`) crosses divided along the intersection.
+/// `s` and `tool` are unchanged.
+pub(crate) fn split_faces_by_face(
+    s: &ShapeHandle,
+    tool: &ShapeHandle,
+    index: usize,
+) -> Option<ShapeHandle> {
+    let mut raw = ptr::null_mut();
+    // SAFETY: `s` and `tool` are live handles read-only for the call and not
+    // retained; `index` is passed by value; `raw` is a valid out-pointer that
+    // receives a new, independently owned handle on success.
+    let status =
+        unsafe { swx_occt_split_faces_by_face(s.0.as_ptr(), tool.0.as_ptr(), index, &mut raw) };
     take(status, raw)
 }
 

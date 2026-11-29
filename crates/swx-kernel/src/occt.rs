@@ -719,6 +719,24 @@ impl Kernel for OcctKernel {
         Ok((side(true)?, side(false)?))
     }
 
+    fn split_faces_by_face(
+        &self,
+        s: &OcctShape,
+        tool: &OcctShape,
+        face: SubShape,
+    ) -> Result<OcctShape, KernelError> {
+        if face.kind != TopoKind::Face {
+            return Err(KernelError::InvalidInput(format!(
+                "split_faces_by_face needs a face, got a {:?} sub-shape",
+                face.kind
+            )));
+        }
+        validate_index(face, self.sub_shape_count(tool, TopoKind::Face)?)?;
+        ffi::split_faces_by_face(&s.0, &tool.0, face.index)
+            .map(OcctShape)
+            .ok_or_else(|| backend("split_faces_by_face"))
+    }
+
     fn split_faces(&self, s: &OcctShape, plane: &Workplane) -> Result<OcctShape, KernelError> {
         let (origin, normal) = prepare_split(plane)?;
         ffi::split_faces(&s.0, origin, normal)
@@ -1339,6 +1357,102 @@ mod tests {
     fn topo_counts(s: &OcctShape) -> (usize, usize, usize) {
         let n = |kind| K.sub_shape_count(s, kind).unwrap();
         (n(TopoKind::Face), n(TopoKind::Edge), n(TopoKind::Vertex))
+    }
+
+    /// The only face of `s` for which `pick` holds (M6-02d).
+    fn only_face(s: &OcctShape, pick: impl Fn(SubShape) -> bool) -> SubShape {
+        let faces: Vec<SubShape> = (0..K.sub_shape_count(s, TopoKind::Face).unwrap())
+            .map(|index| SubShape {
+                kind: TopoKind::Face,
+                index,
+            })
+            .filter(|&f| pick(f))
+            .collect();
+        assert_eq!(faces.len(), 1, "expected one matching face: {faces:?}");
+        faces[0]
+    }
+
+    /// The planar face of `s` whose outward normal is +Z (M6-02d).
+    fn top_face(s: &OcctShape) -> SubShape {
+        only_face(s, |f| {
+            K.face_plane(s, f)
+                .is_ok_and(|(_, n)| (n[2] - 1.0).abs() < 1e-9)
+        })
+    }
+
+    #[test]
+    fn split_faces_of_a_box_by_a_cylinder_side_face() {
+        let b = unit_box([0.0; 3], 10.0);
+        let c = K.make_cylinder([0.0, 0.0, -5.0], 4.0, 20.0).unwrap();
+        // The side face is the cylinder's only non-planar face.
+        let side = only_face(&c, |f| K.face_plane(&c, f).is_err());
+        let r = K.split_faces_by_face(&b, &c, side).unwrap();
+        assert_eq!(K.body_count(&r).unwrap(), 1);
+        assert_eq!(K.sub_shape_count(&r, TopoKind::Face).unwrap(), 10);
+        assert_volume(K.volume(&r).unwrap(), 1000.0);
+        assert_volume(K.surface_area(&r).unwrap(), 600.0);
+        // The quarter disc cut out of the top face.
+        let quarter = only_face(&r, |f| {
+            let bb = K.sub_shape_bounding_box(&r, f).unwrap();
+            let near = |a: f64, b: f64| (a - b).abs() <= 1e-6;
+            near(bb.min[0], 0.0)
+                && near(bb.max[0], 4.0)
+                && near(bb.min[1], 0.0)
+                && near(bb.max[1], 4.0)
+                && near(bb.min[2], 10.0)
+                && near(bb.max[2], 10.0)
+        });
+        assert_volume(K.face_area(&r, quarter).unwrap(), 4.0 * PI);
+        // The inputs are unchanged.
+        assert_eq!(K.sub_shape_count(&b, TopoKind::Face).unwrap(), 6);
+        assert_eq!(K.sub_shape_count(&c, TopoKind::Face).unwrap(), 3);
+    }
+
+    #[test]
+    fn split_faces_of_a_box_by_the_top_face_of_a_wider_box() {
+        let b = unit_box([0.0; 3], 10.0);
+        let wide = K.make_box([-1.0, -1.0, -5.0], [12.0, 12.0, 10.0]).unwrap();
+        let r = K.split_faces_by_face(&b, &wide, top_face(&wide)).unwrap();
+        assert_eq!(K.body_count(&r).unwrap(), 1);
+        assert_eq!(K.sub_shape_count(&r, TopoKind::Face).unwrap(), 10);
+        assert_volume(K.volume(&r).unwrap(), 1000.0);
+    }
+
+    #[test]
+    fn split_faces_by_a_face_missing_the_box() {
+        let b = unit_box([0.0; 3], 10.0);
+        let far = K.make_box([20.0, 0.0, 0.0], [10.0; 3]).unwrap();
+        let r = K.split_faces_by_face(&b, &far, top_face(&far)).unwrap();
+        assert_eq!(K.sub_shape_count(&r, TopoKind::Face).unwrap(), 6);
+        assert_volume(K.volume(&r).unwrap(), 1000.0);
+    }
+
+    #[test]
+    fn split_faces_by_face_rejects_a_vertex_an_edge_and_a_bad_index() {
+        let b = unit_box([0.0; 3], 10.0);
+        let tool = unit_box([0.0, 0.0, 5.0], 10.0);
+        for face in [
+            SubShape {
+                kind: TopoKind::Vertex,
+                index: 0,
+            },
+            SubShape {
+                kind: TopoKind::Edge,
+                index: 0,
+            },
+            SubShape {
+                kind: TopoKind::Face,
+                index: 6,
+            },
+        ] {
+            assert!(
+                matches!(
+                    K.split_faces_by_face(&b, &tool, face),
+                    Err(KernelError::InvalidInput(_))
+                ),
+                "{face:?} should be rejected"
+            );
+        }
     }
 
     #[test]

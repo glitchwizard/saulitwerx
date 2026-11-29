@@ -677,6 +677,90 @@ int swx_occt_split_half(const SwxShape* s, double ox, double oy, double oz, doub
     }
 }
 
+// The solids of `shape` with their faces divided where the faces in `tools`
+// cross them; the geometry is unchanged. Each shell of each solid is split on
+// its own by the General Fuse splitter (BRepAlgoAPI_Splitter; OCCT "Boolean
+// Operations" user guide, Splitter algorithm), with the shell as the argument,
+// so only the shell's pieces are kept: a shell bounds no volume, so its faces
+// are divided without separating the solid. The split shells are made into a
+// solid again (BRepBuilderAPI_MakeSolid, then BRepLib::OrientClosedSolid). One
+// solid in gives one solid out; several give a compound. Returns -1 when
+// `shape` has no solid. Throws on OCCT failures; the extern "C" callers catch.
+static int split_shells(const TopoDS_Shape& shape, const TopTools_ListOfShape& tools,
+                        SwxShape** out) {
+    std::vector<TopoDS_Shape> solids;
+    for (TopExp_Explorer sx(shape, TopAbs_SOLID); sx.More(); sx.Next()) {
+        BRepBuilderAPI_MakeSolid make;
+        for (TopExp_Explorer hx(sx.Current(), TopAbs_SHELL); hx.More(); hx.Next()) {
+            TopTools_ListOfShape args;
+            args.Append(hx.Current());
+            BRepAlgoAPI_Splitter splitter;
+            splitter.SetArguments(args);
+            splitter.SetTools(tools);
+            splitter.Build();
+            if (!splitter.IsDone() || splitter.HasErrors()) {
+                return -1;
+            }
+            int shells = 0;
+            for (TopExp_Explorer rx(splitter.Shape(), TopAbs_SHELL); rx.More(); rx.Next()) {
+                make.Add(TopoDS::Shell(rx.Current()));
+                ++shells;
+            }
+            if (shells != 1) {
+                return -1;
+            }
+        }
+        if (!make.IsDone()) {
+            return -1;
+        }
+        TopoDS_Solid solid = make.Solid();
+        if (!BRepLib::OrientClosedSolid(solid)) {
+            return -1;
+        }
+        solids.push_back(solid);
+    }
+    if (solids.empty()) {
+        return -1;
+    }
+    if (solids.size() == 1) {
+        return emit(solids[0], out);
+    }
+    BRep_Builder builder;
+    TopoDS_Compound compound;
+    builder.MakeCompound(compound);
+    for (const TopoDS_Shape& solid : solids) {
+        builder.Add(compound, solid);
+    }
+    return emit(compound, out);
+}
+
+// The solids of `s` with every face that face `index` (0-based,
+// TopExp::MapShapes order) of `tool` crosses divided along the intersection,
+// by split_shells. The tool face is used as it is, not extended. Returns -1
+// when `index` is out of range or `s` has no solid. `s` and `tool` are
+// unchanged. Rust checks the index first (occt.rs).
+int swx_occt_split_faces_by_face(const SwxShape* s, const SwxShape* tool, size_t index,
+                                 SwxShape** out) noexcept {
+    if (s == nullptr || tool == nullptr || out == nullptr) {
+        return -1;
+    }
+    try {
+        if (s->shape.IsNull() || tool->shape.IsNull()) {
+            return -1;
+        }
+        TopTools_IndexedMapOfShape faces;
+        TopExp::MapShapes(tool->shape, TopAbs_FACE, faces);
+        if (index >= static_cast<size_t>(faces.Extent())) {
+            return -1;
+        }
+        TopTools_ListOfShape tools;
+        tools.Append(faces.FindKey(static_cast<int>(index) + 1));
+        return split_shells(s->shape, tools, out);
+    } catch (...) {
+        return -1;
+    }
+}
+
 // The solids of `s` with every face that the infinite plane through
 // (ox, oy, oz) with normal (nx, ny, nz) crosses divided along the
 // intersection; the geometry is unchanged. Each shell of each solid is split
