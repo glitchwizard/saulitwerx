@@ -425,16 +425,16 @@ impl Kernel for OcctKernel {
         thickness: f64,
         side: ShellSide,
     ) -> Result<OcctShape, KernelError> {
-        match side {
-            ShellSide::Inside => self.shell(s, open, thickness),
-            ShellSide::Outside => {
-                validate_size("shell thickness", thickness)?;
-                let indices = validate_faces(open, self.sub_shape_count(s, TopoKind::Face)?)?;
-                ffi::shell_outward(&s.0, &indices, thickness)
-                    .map(OcctShape)
-                    .ok_or_else(|| backend("shell_toward"))
-            }
-        }
+        let build = match side {
+            ShellSide::Inside => return self.shell(s, open, thickness),
+            ShellSide::Outside => ffi::shell_outward,
+            ShellSide::Both => ffi::shell_both,
+        };
+        validate_size("shell thickness", thickness)?;
+        let indices = validate_faces(open, self.sub_shape_count(s, TopoKind::Face)?)?;
+        build(&s.0, &indices, thickness)
+            .map(OcctShape)
+            .ok_or_else(|| backend("shell_toward"))
     }
 
     fn shell_varying(
@@ -3485,6 +3485,68 @@ mod tests {
                     "{side:?} thickness {bad}"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn shell_toward_both_box_with_the_top_open() {
+        let b = box_10x20x30();
+        let top = planar_face(&b, 2, 30.0);
+        let shelled = K.shell_toward(&b, &[top], 2.0, ShellSide::Both).unwrap();
+        assert_eq!(K.body_count(&shelled).unwrap(), 1);
+        // Outer box 12 × 22 × 31 less the cavity [1,9]×[1,19]×[1,30].
+        assert_close(K.volume(&shelled).unwrap(), 8184.0 - 4176.0);
+        assert_box_close(
+            K.bounding_box(&shelled).unwrap(),
+            [-1.0, -1.0, -1.0],
+            [11.0, 21.0, 30.0],
+        );
+        // 5 outer, 5 inner, 1 rim (the two rim halves are merged).
+        assert_eq!(K.face_count(&shelled).unwrap(), 11);
+        assert_close(K.volume(&b).unwrap(), 6000.0);
+        assert_eq!(K.face_count(&b).unwrap(), 6);
+    }
+
+    #[test]
+    fn shell_toward_both_cylinder_cup() {
+        let c = K.make_cylinder([0.0; 3], 5.0, 10.0).unwrap();
+        let top = planar_face(&c, 2, 10.0);
+        let cup = K.shell_toward(&c, &[top], 2.0, ShellSide::Both).unwrap();
+        assert_eq!(K.body_count(&cup).unwrap(), 1);
+        // Radius 6 from z = −1 to 10, less radius 4 from z = 1 to 10.
+        assert_close(K.volume(&cup).unwrap(), 252.0 * PI);
+        assert_box_close(
+            K.bounding_box(&cup).unwrap(),
+            [-6.0, -6.0, -1.0],
+            [6.0, 6.0, 10.0],
+        );
+        // Outer side, outer bottom, inner side, inner bottom, rim.
+        assert_eq!(K.face_count(&cup).unwrap(), 5);
+    }
+
+    #[test]
+    fn shell_toward_both_rejects_bad_inputs() {
+        let b = box_10x20x30();
+        let top = planar_face(&b, 2, 30.0);
+        let invalid =
+            |r: Result<OcctShape, KernelError>| matches!(r, Err(KernelError::InvalidInput(_)));
+        let edge = SubShape {
+            kind: TopoKind::Edge,
+            index: 0,
+        };
+        let out_of_range = SubShape {
+            kind: TopoKind::Face,
+            index: 6,
+        };
+        let both = ShellSide::Both;
+        assert!(invalid(K.shell_toward(&b, &[], 2.0, both)));
+        assert!(invalid(K.shell_toward(&b, &[top, edge], 2.0, both)));
+        assert!(invalid(K.shell_toward(&b, &[out_of_range], 2.0, both)));
+        for bad in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+            assert!(
+                invalid(K.shell_toward(&b, &[top], bad, both)),
+                "thickness {bad}"
+            );
         }
     }
 

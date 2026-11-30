@@ -56,6 +56,7 @@
 #include <Poly_Triangulation.hxx>
 #include <STEPControl_Reader.hxx>
 #include <STEPControl_Writer.hxx>
+#include <ShapeUpgrade_UnifySameDomain.hxx>
 #include <Standard_Failure.hxx>
 #include <TopExp.hxx>
 #include <TopExp_Explorer.hxx>
@@ -1238,18 +1239,18 @@ int swx_occt_fillet_variable(const SwxShape* s, size_t edge, size_t start, doubl
 // The thick solid of `s` with the `n` faces given by 0-based
 // TopExp::MapShapes indices in `faces` removed and the remaining faces offset
 // by `offset` (negative: inward), joined by `join` (OCCT reference
-// documentation, BRepOffsetAPI_MakeThickSolid::MakeThickSolidByJoin). Returns
-// -1 if an index is out of range, if OCCT can't build the result, or if the
-// result is not a valid shape. Throws on OCCT failures; the extern "C"
-// callers catch.
-static int thick_solid(const SwxShape* s, const size_t* faces, size_t n, double offset,
-                       GeomAbs_JoinType join, SwxShape** out) {
+// documentation, BRepOffsetAPI_MakeThickSolid::MakeThickSolidByJoin), written
+// to `result`. Returns false if an index is out of range, if OCCT can't build
+// the result, or if the result is not a valid shape. Throws on OCCT failures;
+// the extern "C" callers catch.
+static bool thick_solid_shape(const SwxShape* s, const size_t* faces, size_t n, double offset,
+                              GeomAbs_JoinType join, TopoDS_Shape& result) {
     TopTools_IndexedMapOfShape map;
     TopExp::MapShapes(s->shape, TopAbs_FACE, map);
     TopTools_ListOfShape closing;
     for (size_t i = 0; i < n; ++i) {
         if (faces[i] >= static_cast<size_t>(map.Extent())) {
-            return -1;
+            return false;
         }
         closing.Append(map.FindKey(static_cast<int>(faces[i]) + 1));
     }
@@ -1259,10 +1260,17 @@ static int thick_solid(const SwxShape* s, const size_t* faces, size_t n, double 
                                Standard_False, Standard_False, join);
     maker.Build();
     if (!maker.IsDone()) {
-        return -1;
+        return false;
     }
-    const TopoDS_Shape result = maker.Shape();
-    if (result.IsNull() || !BRepCheck_Analyzer(result).IsValid()) {
+    result = maker.Shape();
+    return !result.IsNull() && BRepCheck_Analyzer(result).IsValid();
+}
+
+// thick_solid_shape, emitted to `out`; -1 on the same failures.
+static int thick_solid(const SwxShape* s, const size_t* faces, size_t n, double offset,
+                       GeomAbs_JoinType join, SwxShape** out) {
+    TopoDS_Shape result;
+    if (!thick_solid_shape(s, faces, n, offset, join, result)) {
         return -1;
     }
     return emit(result, out);
@@ -1300,6 +1308,44 @@ int swx_occt_shell_outward(const SwxShape* s, const size_t* faces, size_t n, dou
     }
     try {
         return thick_solid(s, faces, n, thickness, GeomAbs_Intersection, out);
+    } catch (...) {
+        return -1;
+    }
+}
+
+// Like swx_occt_shell, but the wall is centered on the original faces: the
+// union (BRepAlgoAPI_Fuse) of the inward shell (arc joins) and the outward
+// shell (sharp joins), each `thickness` / 2 thick, which meet along the
+// original faces. Coplanar and co-cylindrical pieces left by the union (e.g.
+// the two halves of the open rim) are merged with
+// ShapeUpgrade_UnifySameDomain (OCCT reference documentation). Same failures
+// as swx_occt_shell, plus a failed union or an invalid merged result. `s`
+// itself is never modified.
+int swx_occt_shell_both(const SwxShape* s, const size_t* faces, size_t n, double thickness,
+                        SwxShape** out) noexcept {
+    if (s == nullptr || faces == nullptr || out == nullptr || n == 0 || !(thickness > 0.0)) {
+        return -1;
+    }
+    try {
+        const double half = thickness / 2.0;
+        TopoDS_Shape inner;
+        TopoDS_Shape outer;
+        if (!thick_solid_shape(s, faces, n, -half, GeomAbs_Arc, inner) ||
+            !thick_solid_shape(s, faces, n, half, GeomAbs_Intersection, outer)) {
+            return -1;
+        }
+        BRepAlgoAPI_Fuse fuse(inner, outer);
+        if (!fuse.IsDone() || fuse.HasErrors()) {
+            return -1;
+        }
+        ShapeUpgrade_UnifySameDomain unify(fuse.Shape(), Standard_True, Standard_True,
+                                           Standard_True);
+        unify.Build();
+        const TopoDS_Shape result = unify.Shape();
+        if (result.IsNull() || !BRepCheck_Analyzer(result).IsValid()) {
+            return -1;
+        }
+        return emit(result, out);
     } catch (...) {
         return -1;
     }

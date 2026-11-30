@@ -91,6 +91,10 @@ pub enum ShellSide {
     Inside,
     /// The wall grows outward; the original faces become the inner faces.
     Outside,
+    /// The wall is centered on the original faces, `thickness / 2` on each
+    /// side, with sharp edges outside; the open faces' rim stays where they
+    /// were.
+    Both,
 }
 
 /// Per-input images and generated sub-shapes of one operation, as returned

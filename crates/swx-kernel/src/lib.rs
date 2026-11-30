@@ -327,9 +327,13 @@ pub trait Kernel {
     /// inner faces and offsets the wall outward by `thickness`, so the
     /// bounding box grows by `thickness` on every side that isn't open; the
     /// offset faces meet in sharp edges. The open faces' rim is flush with
-    /// where they were. The inputs [`Kernel::shell`] rejects are
+    /// where they were. [`ShellSide::Both`] centers the wall on the original
+    /// faces, `thickness / 2` inside and `thickness / 2` outside, with sharp
+    /// edges outside, so the bounding box grows by `thickness / 2` on every
+    /// side that isn't open and the open faces' rim stays where they were.
+    /// The inputs [`Kernel::shell`] rejects are
     /// [`KernelError::InvalidInput`] here too, checked before the backend,
-    /// for both sides. A thickness the backend can't build is an error, and
+    /// for every side. A thickness the backend can't build is an error, and
     /// `s` is unchanged either way.
     fn shell_toward(
         &self,
