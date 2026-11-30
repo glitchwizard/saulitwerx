@@ -210,6 +210,17 @@ extern "C" {
         out: *mut *mut RawShape,
     ) -> c_int;
     #[allow(clippy::too_many_arguments)]
+    fn swx_occt_shell_varying(
+        s: *const RawShape,
+        open: *const usize,
+        n_open: usize,
+        thickness: c_double,
+        faces: *const usize,
+        thicknesses: *const c_double,
+        n_faces: usize,
+        out: *mut *mut RawShape,
+    ) -> c_int;
+    #[allow(clippy::too_many_arguments)]
     fn swx_occt_draft(
         s: *const RawShape,
         faces: *const usize,
@@ -813,6 +824,43 @@ pub(crate) fn shell_both(s: &ShapeHandle, faces: &[usize], thickness: f64) -> Op
             faces.as_ptr(),
             faces.len(),
             thickness,
+            &mut raw,
+        )
+    };
+    take(status, raw)
+}
+
+/// Hollows `s` inward like [`shell`], removing the faces at the 0-based
+/// `open` indices, with the faces at the 0-based `faces` indices offset by
+/// their own thickness (`thicknesses`, same length) instead of `thickness`.
+/// `None` on any failure, including an empty `open`, mismatched lengths, an
+/// index out of range or a result the shim finds invalid.
+pub(crate) fn shell_varying(
+    s: &ShapeHandle,
+    open: &[usize],
+    thickness: f64,
+    faces: &[usize],
+    thicknesses: &[f64],
+) -> Option<ShapeHandle> {
+    if faces.len() != thicknesses.len() {
+        return None;
+    }
+    let mut raw = ptr::null_mut();
+    // SAFETY: `s` is a live handle read-only for the call and not retained;
+    // `open` points to `open.len()` readable `usize`s and `faces` /
+    // `thicknesses` to `faces.len()` readable `usize`s / `f64`s (`size_t` /
+    // `double` layout, equal lengths checked above) that the shim only reads
+    // during the call; `raw` is a valid out-pointer that receives a new,
+    // independently owned handle.
+    let status = unsafe {
+        swx_occt_shell_varying(
+            s.0.as_ptr(),
+            open.as_ptr(),
+            open.len(),
+            thickness,
+            faces.as_ptr(),
+            thicknesses.as_ptr(),
+            faces.len(),
             &mut raw,
         )
     };

@@ -343,6 +343,24 @@ pub trait Kernel {
         side: ShellSide,
     ) -> Result<Self::Shape, KernelError>;
 
+    /// Hollows `s` like [`Kernel::shell`] (walls grow inward, `open` faces
+    /// removed), but each face in `faces` gets its own wall thickness; the
+    /// other remaining faces get `thickness`. An empty `faces` gives the same
+    /// result as [`Kernel::shell`].
+    ///
+    /// It is [`KernelError::InvalidInput`], checked before the backend, for
+    /// every input [`Kernel::shell`] rejects, and when an entry of `faces` is
+    /// not a face, its index is out of range, it is also in `open`, it appears
+    /// twice, or its thickness is not finite or ≤ 0. A thickness the backend
+    /// can't build is an error, and `s` is unchanged either way.
+    fn shell_varying(
+        &self,
+        s: &Self::Shape,
+        open: &[SubShape],
+        thickness: f64,
+        faces: &[(SubShape, f64)],
+    ) -> Result<Self::Shape, KernelError>;
+
     /// Drafts (tilts) the `faces` of `s` by a constant `angle` in radians.
     ///
     /// The neutral plane passes through `neutral.origin` and is normal to
