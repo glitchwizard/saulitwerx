@@ -171,6 +171,13 @@
 
 = What's new
 
+== 2026-11-30: shells centered on the faces, and walls of different thicknesses
+
+- *New for developers:* shell a solid with the wall centered on its faces, half the thickness inside and half outside, as for a cover drawn at the middle of its wall (@sec-shell-centered).
+- *New for developers:* give chosen walls of a shell their own thickness, such as a stiffer floor or a thick end for screws, while the outside keeps its size (@sec-shell-varying).
+- *Pictures:* one block shelled inward, centered and outward at one scale; a tray with a thick end wall next to a plain one.
+- Reference: `shell_varying`, `ShellSide::Both`, and a new sample. Help: three new error messages, four new common mistakes, and the known limitations updated.
+
 == 2026-11-29: shell outward, and divide faces along a face
 
 - *New for developers:* shell a solid outward, so the faces you drew become the inside and the walls grow outside them: a case round a board, a cup round a cylinder (@sec-shell-outward).
@@ -407,7 +414,7 @@ These are the next items on the public roadmap. None of them works yet. When one
   columns: (auto, 1fr),
   header: ("Soon", "What you'll be able to do"),
   [Extrude from a sketch], [Hand a sketch's region straight to the extrude and the revolve.],
-  [More part features], [Shells with walls of different thicknesses, or on both sides of the faces; fillets, chamfers, shells, holes, drafts, lofts, sweeps and work features kept in a part's history.],
+  [More part features], [Outward and centered shells with walls of different thicknesses; fillets, chamfers, shells, holes, drafts, lofts, sweeps and work features kept in a part's history.],
   [Threads], [Model real screw threads, outside on a shaft or inside a hole, built on the helical sweep.],
   [Lasting references], [A feature built on a face or an edge keeps finding it when earlier features change.],
   [More patterns], [Patterns and mirrors of features as well as bodies, and patterns that skip copies.],
@@ -484,7 +491,7 @@ Later milestones add assemblies, 2D drawings and exploded views. The full plan i
         [`min_distance`], [gap between shapes],
         [`angle` · `circle_of`], [angle; circle size],
         [`edge_length` · `face_area`], [length, area],
-        [`shell` · `draft`], [hollow; tilt for a mold],
+        [`shell…` · `draft`], [hollow; tilt for a mold],
         [`loft` · `sweep`], [blend / follow a path],
         [`helical_sweep`], [spring, coil],
         [`offset` · `midplane`], [work planes],
