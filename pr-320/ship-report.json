@@ -1,0 +1,110 @@
+{
+  "active_task": null,
+  "artifacts": [
+    {
+      "description": "feat(kernel): shell with a thickness per face (Kernel::shell_varying)",
+      "ref": "a6b2118",
+      "task_id": "m6-02g",
+      "type": "commit"
+    }
+  ],
+  "checks": [
+    {
+      "name": "cargo fmt --all --check",
+      "passed": true,
+      "required": true,
+      "task_id": "m6-02g",
+      "type": "lint",
+      "verified": true
+    },
+    {
+      "name": "cargo clippy --workspace --all-targets -- -D warnings",
+      "passed": true,
+      "required": true,
+      "task_id": "m6-02g",
+      "type": "lint",
+      "verified": true
+    },
+    {
+      "name": "cargo test --workspace",
+      "passed": true,
+      "required": true,
+      "task_id": "m6-02g",
+      "type": "test",
+      "verified": true
+    },
+    {
+      "name": "cargo clippy -p swx-kernel --all-targets --features occt -- -D warnings",
+      "passed": true,
+      "required": true,
+      "task_id": "m6-02g",
+      "type": "lint",
+      "verified": true
+    },
+    {
+      "name": "cargo test -p swx-kernel --features occt",
+      "passed": true,
+      "required": true,
+      "task_id": "m6-02g",
+      "type": "test",
+      "verified": true
+    },
+    {
+      "name": "cargo clippy -p swx-qa --all-targets --features occt -- -D warnings",
+      "passed": true,
+      "required": true,
+      "task_id": "m6-02g",
+      "type": "lint",
+      "verified": true
+    },
+    {
+      "name": "cargo test -p swx-qa --features occt",
+      "passed": true,
+      "required": true,
+      "task_id": "m6-02g",
+      "type": "test",
+      "verified": true
+    }
+  ],
+  "objective": {
+    "acceptance_criteria": [
+      "`fn shell_varying(&self, s: &Self::Shape, open: &[SubShape], thickness: f64, faces: &[(SubShape, f64)]) -> Result<Self::Shape, KernelError>` on `Kernel`, documented. Like `shell`, but each face in `faces` gets its own inward thickness; the other remaining faces get `thickness`. An empty `faces` gives the same result as `shell`. `s` is unchanged.",
+      "`shell` and `shell_toward` keep their signatures and behavior, and their existing tests are unchanged.",
+      "`KernelError::InvalidInput`, checked before the backend, for: every input `shell` rejects; an entry in `faces` that isn't a face, is out of range, is also in `open`, or appears twice; a per-face thickness ≤ 0 or not finite.",
+      "With `--features occt` (faces found by `face_plane` or `sub_shape_bounding_box`, not a hard-coded index): 1. Box as above, x = 0 at 3: 1 body, volume 2868 (relative 1e-6), bounding box (0,0,0)–(10,20,30) (within 1e-6), 11 faces. 2. Box as above, x = 0 at 3 and z = 0 at 2: volume 2976 (relative 1e-6), 11 faces. 3. Box as above, empty `faces`: volume 1824 (relative 1e-6), the same as `shell`. 4. A per-face thickness of 0, −1 and NaN, the open top face in `faces`, and the same face twice give `InvalidInput`.",
+      "Any new or changed shim function catches all C++ exceptions, as the others do. Any new `unsafe` is in `swx-kernel::ffi`, with a comment.",
+      "`cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace` pass, and CI's `swx-kernel (occt)` job passes.",
+      "QA report (FACTORY §6b) posted on the PR."
+    ],
+    "completed_at": "2026-11-30T08:29:29.241517378+00:00",
+    "constraints": [],
+    "created_at": "2026-11-30T08:29:08.519994754+00:00",
+    "description": "M6-02g: swx-kernel: shell with a different thickness on chosen faces",
+    "project_id": "saulitwerx",
+    "scope": "crates/swx-kernel",
+    "status": "completed"
+  },
+  "project_id": "saulitwerx",
+  "recent_actions": [],
+  "task_list": [
+    {
+      "actions_count": 0,
+      "artifacts_count": 1,
+      "checks_count": 7,
+      "estimate": "small",
+      "id": "m6-02g",
+      "status": "completed",
+      "title": "Shell with per-face thickness (Kernel::shell_varying), PR #320",
+      "type": "implement"
+    }
+  ],
+  "tasks": {
+    "active": 0,
+    "blocked": 0,
+    "completed": 1,
+    "planned": 0,
+    "skipped": 0,
+    "total": 1
+  },
+  "think_refs": []
+}
