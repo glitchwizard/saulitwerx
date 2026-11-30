@@ -202,6 +202,13 @@ extern "C" {
         thickness: c_double,
         out: *mut *mut RawShape,
     ) -> c_int;
+    fn swx_occt_shell_both(
+        s: *const RawShape,
+        faces: *const usize,
+        n: usize,
+        thickness: c_double,
+        out: *mut *mut RawShape,
+    ) -> c_int;
     #[allow(clippy::too_many_arguments)]
     fn swx_occt_draft(
         s: *const RawShape,
@@ -780,6 +787,28 @@ pub(crate) fn shell_outward(
     // receives a new, independently owned handle.
     let status = unsafe {
         swx_occt_shell_outward(
+            s.0.as_ptr(),
+            faces.as_ptr(),
+            faces.len(),
+            thickness,
+            &mut raw,
+        )
+    };
+    take(status, raw)
+}
+
+/// Hollows `s` with the wall centered on the original faces, `thickness / 2`
+/// on each side (sharp joins outside), removing the faces at the 0-based
+/// `faces` indices. `None` on any failure, including an empty list, an index
+/// out of range or a result the shim finds invalid.
+pub(crate) fn shell_both(s: &ShapeHandle, faces: &[usize], thickness: f64) -> Option<ShapeHandle> {
+    let mut raw = ptr::null_mut();
+    // SAFETY: `s` is a live handle read-only for the call and not retained;
+    // `faces` points to `faces.len()` readable `usize`s (`size_t` layout) that
+    // the shim only reads during the call; `raw` is a valid out-pointer that
+    // receives a new, independently owned handle.
+    let status = unsafe {
+        swx_occt_shell_both(
             s.0.as_ptr(),
             faces.as_ptr(),
             faces.len(),
