@@ -437,6 +437,45 @@ impl Kernel for OcctKernel {
         }
     }
 
+    fn shell_varying(
+        &self,
+        s: &OcctShape,
+        open: &[SubShape],
+        thickness: f64,
+        faces: &[(SubShape, f64)],
+    ) -> Result<OcctShape, KernelError> {
+        validate_size("shell thickness", thickness)?;
+        let count = self.sub_shape_count(s, TopoKind::Face)?;
+        let open_indices = validate_faces(open, count)?;
+        let mut indices = Vec::with_capacity(faces.len());
+        let mut thicknesses = Vec::with_capacity(faces.len());
+        for &(face, t) in faces {
+            // A face with an index in range.
+            validate_faces(&[face], count)?;
+            if open_indices.contains(&face.index) {
+                return Err(KernelError::InvalidInput(format!(
+                    "face {} is open and can't have a wall thickness",
+                    face.index
+                )));
+            }
+            if indices.contains(&face.index) {
+                return Err(KernelError::InvalidInput(format!(
+                    "face {} is given a thickness twice",
+                    face.index
+                )));
+            }
+            validate_size("face thickness", t)?;
+            indices.push(face.index);
+            thicknesses.push(t);
+        }
+        if indices.is_empty() {
+            return self.shell(s, open, thickness);
+        }
+        ffi::shell_varying(&s.0, &open_indices, thickness, &indices, &thicknesses)
+            .map(OcctShape)
+            .ok_or_else(|| backend("shell_varying"))
+    }
+
     fn draft(
         &self,
         s: &OcctShape,
@@ -3447,6 +3486,95 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn shell_varying_one_thicker_side() {
+        let b = box_10x20x30();
+        let top = planar_face(&b, 2, 30.0);
+        let left = planar_face(&b, 0, 0.0);
+        let shelled = K.shell_varying(&b, &[top], 1.0, &[(left, 3.0)]).unwrap();
+        assert_eq!(K.body_count(&shelled).unwrap(), 1);
+        // Cavity [3,9]×[1,19]×[1,30] = 3132.
+        assert_close(K.volume(&shelled).unwrap(), 6000.0 - 3132.0);
+        assert_box_close(
+            K.bounding_box(&shelled).unwrap(),
+            [0.0, 0.0, 0.0],
+            [10.0, 20.0, 30.0],
+        );
+        // 5 outer, 5 inner, 1 rim.
+        assert_eq!(K.face_count(&shelled).unwrap(), 11);
+        assert_close(K.volume(&b).unwrap(), 6000.0);
+        assert_eq!(K.face_count(&b).unwrap(), 6);
+    }
+
+    #[test]
+    fn shell_varying_two_faces_with_their_own_thickness() {
+        let b = box_10x20x30();
+        let top = planar_face(&b, 2, 30.0);
+        let left = planar_face(&b, 0, 0.0);
+        let bottom = planar_face(&b, 2, 0.0);
+        let shelled = K
+            .shell_varying(&b, &[top], 1.0, &[(left, 3.0), (bottom, 2.0)])
+            .unwrap();
+        // Cavity [3,9]×[1,19]×[2,30] = 3024.
+        assert_close(K.volume(&shelled).unwrap(), 6000.0 - 3024.0);
+        assert_eq!(K.face_count(&shelled).unwrap(), 11);
+    }
+
+    #[test]
+    fn shell_varying_without_faces_is_shell() {
+        let b = box_10x20x30();
+        let top = planar_face(&b, 2, 30.0);
+        let shelled = K.shell_varying(&b, &[top], 1.0, &[]).unwrap();
+        assert_close(K.volume(&shelled).unwrap(), 1824.0);
+        assert_close(
+            K.volume(&shelled).unwrap(),
+            K.volume(&K.shell(&b, &[top], 1.0).unwrap()).unwrap(),
+        );
+    }
+
+    #[test]
+    fn shell_varying_rejects_bad_inputs() {
+        let b = box_10x20x30();
+        let top = planar_face(&b, 2, 30.0);
+        let left = planar_face(&b, 0, 0.0);
+        let invalid =
+            |r: Result<OcctShape, KernelError>| matches!(r, Err(KernelError::InvalidInput(_)));
+        let edge = SubShape {
+            kind: TopoKind::Edge,
+            index: 0,
+        };
+        let out_of_range = SubShape {
+            kind: TopoKind::Face,
+            index: 6,
+        };
+        // What `shell` rejects.
+        assert!(invalid(K.shell_varying(&b, &[], 1.0, &[(left, 3.0)])));
+        assert!(invalid(K.shell_varying(&b, &[top, edge], 1.0, &[])));
+        assert!(invalid(K.shell_varying(&b, &[out_of_range], 1.0, &[])));
+        for bad in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+            assert!(invalid(K.shell_varying(&b, &[top], bad, &[])), "{bad}");
+            assert!(
+                invalid(K.shell_varying(&b, &[top], 1.0, &[(left, bad)])),
+                "face thickness {bad}"
+            );
+        }
+        // Bad entries in `faces`.
+        assert!(invalid(K.shell_varying(&b, &[top], 1.0, &[(edge, 3.0)])));
+        assert!(invalid(K.shell_varying(
+            &b,
+            &[top],
+            1.0,
+            &[(out_of_range, 3.0)]
+        )));
+        assert!(invalid(K.shell_varying(&b, &[top], 1.0, &[(top, 3.0)])));
+        assert!(invalid(K.shell_varying(
+            &b,
+            &[top],
+            1.0,
+            &[(left, 3.0), (left, 2.0)]
+        )));
     }
 
     /// Neutral plane z = 0, pull +Z.

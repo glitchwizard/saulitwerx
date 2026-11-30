@@ -30,6 +30,7 @@
 #include <BRepLib.hxx>
 #include <BRepLProp_SLProps.hxx>
 #include <BRepMesh_IncrementalMesh.hxx>
+#include <BRepOffset_MakeOffset.hxx>
 #include <BRepOffsetAPI_DraftAngle.hxx>
 #include <BRepOffsetAPI_MakePipe.hxx>
 #include <BRepOffsetAPI_MakePipeShell.hxx>
@@ -1299,6 +1300,56 @@ int swx_occt_shell_outward(const SwxShape* s, const size_t* faces, size_t n, dou
     }
     try {
         return thick_solid(s, faces, n, thickness, GeomAbs_Intersection, out);
+    } catch (...) {
+        return -1;
+    }
+}
+
+// Like swx_occt_shell, but the `n_faces` faces at the 0-based
+// TopExp::MapShapes indices in `faces` are offset inward by their own
+// `thicknesses[i]` instead of `thickness` (OCCT reference documentation,
+// BRepOffset_MakeOffset: Initialize, AddFace for each removed face,
+// SetOffsetOnFace for each face with its own offset, then MakeThickSolid),
+// with arc joins as in swx_occt_shell. Fails if an index is out of range, a
+// thickness is not > 0, OCCT can't build the result, or the result is not a
+// valid shape. `s` itself is never modified.
+int swx_occt_shell_varying(const SwxShape* s, const size_t* open, size_t n_open,
+                           double thickness, const size_t* faces, const double* thicknesses,
+                           size_t n_faces, SwxShape** out) noexcept {
+    if (s == nullptr || open == nullptr || out == nullptr || n_open == 0 ||
+        !(thickness > 0.0) || (n_faces > 0 && (faces == nullptr || thicknesses == nullptr))) {
+        return -1;
+    }
+    try {
+        TopTools_IndexedMapOfShape map;
+        TopExp::MapShapes(s->shape, TopAbs_FACE, map);
+        const size_t count = static_cast<size_t>(map.Extent());
+        constexpr double kTolerance = 1.0e-6;
+        BRepOffset_MakeOffset maker;
+        maker.Initialize(s->shape, -thickness, kTolerance, BRepOffset_Skin, Standard_False,
+                         Standard_False, GeomAbs_Arc);
+        for (size_t i = 0; i < n_open; ++i) {
+            if (open[i] >= count) {
+                return -1;
+            }
+            maker.AddFace(TopoDS::Face(map.FindKey(static_cast<int>(open[i]) + 1)));
+        }
+        for (size_t i = 0; i < n_faces; ++i) {
+            if (faces[i] >= count || !(thicknesses[i] > 0.0)) {
+                return -1;
+            }
+            maker.SetOffsetOnFace(TopoDS::Face(map.FindKey(static_cast<int>(faces[i]) + 1)),
+                                  -thicknesses[i]);
+        }
+        maker.MakeThickSolid();
+        if (!maker.IsDone()) {
+            return -1;
+        }
+        const TopoDS_Shape result = maker.Shape();
+        if (result.IsNull() || !BRepCheck_Analyzer(result).IsValid()) {
+            return -1;
+        }
+        return emit(result, out);
     } catch (...) {
         return -1;
     }
