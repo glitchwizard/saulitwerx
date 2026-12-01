@@ -1451,6 +1451,57 @@ int swx_occt_draft(const SwxShape* s, const size_t* faces, size_t n, double ox, 
     }
 }
 
+// Like swx_occt_draft, but face i gets its own neutral plane: the plane
+// through (origins[3i], origins[3i+1], origins[3i+2]) normal to the pull
+// direction (dx, dy, dz) (OCCT reference documentation,
+// BRepOffsetAPI_DraftAngle::Add(F, Direction, Angle, NeutralPlane), called
+// once per face). With the origin on a straight edge of the face that is
+// perpendicular to the pull direction, that edge is the face's line on its
+// neutral plane, so the face turns about it (Kernel::draft_fixed_edges).
+// Fails if an index is out of range, if the direction is zero, if OCCT can't
+// build the result, or if the result is not a valid shape. `s` is never
+// modified.
+int swx_occt_draft_planes(const SwxShape* s, const size_t* faces, const double* origins,
+                          size_t n, double dx, double dy, double dz, double angle,
+                          SwxShape** out) noexcept {
+    if (s == nullptr || faces == nullptr || origins == nullptr || out == nullptr || n == 0) {
+        return -1;
+    }
+    try {
+        const gp_Vec v(dx, dy, dz);
+        if (!(v.Magnitude() > 0.0)) {
+            return -1;
+        }
+        const gp_Dir pull(v);
+        TopTools_IndexedMapOfShape map;
+        TopExp::MapShapes(s->shape, TopAbs_FACE, map);
+        BRepOffsetAPI_DraftAngle maker(s->shape);
+        for (size_t i = 0; i < n; ++i) {
+            if (faces[i] >= static_cast<size_t>(map.Extent())) {
+                return -1;
+            }
+            const TopoDS_Face f = TopoDS::Face(map.FindKey(static_cast<int>(faces[i]) + 1));
+            const gp_Pln neutral(gp_Pnt(origins[3 * i], origins[3 * i + 1], origins[3 * i + 2]),
+                                 pull);
+            maker.Add(f, pull, angle, neutral);
+            if (!maker.AddDone()) {
+                return -1;
+            }
+        }
+        maker.Build();
+        if (!maker.IsDone()) {
+            return -1;
+        }
+        const TopoDS_Shape result = maker.Shape();
+        if (result.IsNull() || !BRepCheck_Analyzer(result).IsValid()) {
+            return -1;
+        }
+        return emit(result, out);
+    } catch (...) {
+        return -1;
+    }
+}
+
 // Loft-section check: when `s` is a single planar face, writes its number of
 // wires (1 = outer loop only, more = holes) to `out` and returns 0; returns
 // -1 for anything else (a solid, a non-planar face) or on any exception.

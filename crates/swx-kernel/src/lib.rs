@@ -383,6 +383,31 @@ pub trait Kernel {
         angle: f64,
     ) -> Result<Self::Shape, KernelError>;
 
+    /// Drafts (tilts) faces of `s` by a constant `angle` in radians, each
+    /// about its own fixed edge.
+    ///
+    /// Each pair in `faces` is (face, fixed edge of that face). The face
+    /// turns by `angle` about its fixed edge, which stays where it is, so
+    /// faces can pivot at different heights. `pull` (normalized first) is
+    /// the pull direction; as in [`Kernel::draft`], a positive `angle` makes
+    /// the solid smaller moving along `pull` and a negative one larger.
+    ///
+    /// It is [`KernelError::InvalidInput`], checked before the backend, when
+    /// `faces` is empty; when a pair's first entry is not a face or its
+    /// second is not an edge, or an index is out of range; when the same face
+    /// appears twice; when an edge does not bound its face; when an edge is
+    /// not straight or not perpendicular to `pull` (|cos| > 1e-9); when
+    /// `pull` is zero-length or not finite; or when `angle` is zero, not
+    /// finite or has |angle| ≥ π/2. A face the backend can't draft is an
+    /// error, and `s` is unchanged either way.
+    fn draft_fixed_edges(
+        &self,
+        s: &Self::Shape,
+        faces: &[(SubShape, SubShape)],
+        pull: [f64; 3],
+        angle: f64,
+    ) -> Result<Self::Shape, KernelError>;
+
     /// Removes a hole of `kind` and `depth` from `s`.
     ///
     /// `at.origin` is the hole's center on the start face and `at.dir`
