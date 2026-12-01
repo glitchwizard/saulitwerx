@@ -13,6 +13,7 @@
 #include <BRepAlgoAPI_Common.hxx>
 #include <BRepAlgoAPI_Cut.hxx>
 #include <BRepAlgoAPI_Fuse.hxx>
+#include <BRepAlgoAPI_Section.hxx>
 #include <BRepAlgoAPI_Splitter.hxx>
 #include <BRepBndLib.hxx>
 #include <BRepBuilderAPI_Copy.hxx>
@@ -1435,6 +1436,136 @@ int swx_occt_draft(const SwxShape* s, const size_t* faces, size_t n, double ox, 
             maker.Add(f, pull, angle, neutral);
             if (!maker.AddDone()) {
                 return -1;
+            }
+        }
+        maker.Build();
+        if (!maker.IsDone()) {
+            return -1;
+        }
+        const TopoDS_Shape result = maker.Shape();
+        if (result.IsNull() || !BRepCheck_Analyzer(result).IsValid()) {
+            return -1;
+        }
+        return emit(result, out);
+    } catch (...) {
+        return -1;
+    }
+}
+
+// Drafts the `n` faces of `s` given by 0-based TopExp::MapShapes indices in
+// `faces` about the parting plane through (ox, oy, oz) normal to
+// (nx, ny, nz) (Kernel::draft_parting). Each chosen face that the plane
+// crosses is first divided along its section with the plane: the section
+// edges (BRepAlgoAPI_Section) are the tools of a General Fuse splitter whose
+// argument is `s` (OCCT "Boolean Operations" user guide, Splitter
+// algorithm), so only the chosen faces get new edges. Then every piece of a
+// chosen face (the splitter's Modified history, or the face itself when it
+// isn't crossed) is drafted by `angle` with the parting plane as its neutral
+// plane and the pull pointing away from the plane on the piece's side,
+// judged by the piece's center of mass (BRepOffsetAPI_DraftAngle::Add, OCCT
+// reference documentation). Fails if an index is out of range, if the normal
+// is zero, if OCCT can't build the result, or if the result is not a valid
+// shape. `s` is never modified.
+int swx_occt_draft_parting(const SwxShape* s, const size_t* faces, size_t n, double ox,
+                           double oy, double oz, double nx, double ny, double nz, double angle,
+                           SwxShape** out) noexcept {
+    if (s == nullptr || faces == nullptr || out == nullptr || n == 0) {
+        return -1;
+    }
+    try {
+        const gp_Vec v(nx, ny, nz);
+        if (!(v.Magnitude() > 0.0)) {
+            return -1;
+        }
+        const gp_Dir normal(v);
+        const gp_Pln plane(gp_Pnt(ox, oy, oz), normal);
+        const gp_XYZ o(ox, oy, oz);
+        const auto side = [&](const gp_Pnt& p) { return (p.XYZ() - o).Dot(normal.XYZ()); };
+        const double tol = 1e-7;
+
+        TopTools_IndexedMapOfShape map;
+        TopExp::MapShapes(s->shape, TopAbs_FACE, map);
+        TopTools_IndexedMapOfShape chosen;
+        for (size_t i = 0; i < n; ++i) {
+            if (faces[i] >= static_cast<size_t>(map.Extent())) {
+                return -1;
+            }
+            chosen.Add(map.FindKey(static_cast<int>(faces[i]) + 1));
+        }
+
+        // Section edges of the chosen faces the plane crosses.
+        TopTools_ListOfShape tools;
+        for (int i = 1; i <= chosen.Extent(); ++i) {
+            const TopoDS_Shape& f = chosen.FindKey(i);
+            Bnd_Box box;
+            BRepBndLib::Add(f, box);
+            double x0, y0, z0, x1, y1, z1;
+            box.Get(x0, y0, z0, x1, y1, z1);
+            double lo = std::numeric_limits<double>::infinity();
+            double hi = -lo;
+            for (int c = 0; c < 8; ++c) {
+                const double d = side(gp_Pnt((c & 1) ? x1 : x0, (c & 2) ? y1 : y0,
+                                             (c & 4) ? z1 : z0));
+                lo = std::min(lo, d);
+                hi = std::max(hi, d);
+            }
+            if (!(lo < -tol && hi > tol)) {
+                continue;
+            }
+            BRepAlgoAPI_Section section(f, plane, Standard_False);
+            section.Build();
+            if (!section.IsDone()) {
+                return -1;
+            }
+            for (TopExp_Explorer ex(section.Shape(), TopAbs_EDGE); ex.More(); ex.Next()) {
+                tools.Append(ex.Current());
+            }
+        }
+
+        TopoDS_Shape work = s->shape;
+        std::unique_ptr<BRepAlgoAPI_Splitter> splitter;
+        if (!tools.IsEmpty()) {
+            TopTools_ListOfShape args;
+            args.Append(s->shape);
+            splitter = std::make_unique<BRepAlgoAPI_Splitter>();
+            splitter->SetArguments(args);
+            splitter->SetTools(tools);
+            splitter->Build();
+            if (!splitter->IsDone() || splitter->HasErrors()) {
+                return -1;
+            }
+            work.Nullify();
+            for (TopExp_Explorer sx(splitter->Shape(), TopAbs_SOLID); sx.More(); sx.Next()) {
+                if (!work.IsNull()) {
+                    return -1;  // one solid in, one solid out
+                }
+                work = sx.Current();
+            }
+            if (work.IsNull()) {
+                return -1;
+            }
+        }
+
+        BRepOffsetAPI_DraftAngle maker(work);
+        for (int i = 1; i <= chosen.Extent(); ++i) {
+            const TopoDS_Shape& f = chosen.FindKey(i);
+            TopTools_ListOfShape pieces;
+            if (splitter && !splitter->Modified(f).IsEmpty()) {
+                pieces = splitter->Modified(f);
+            } else {
+                pieces.Append(f);
+            }
+            for (TopTools_ListIteratorOfListOfShape it(pieces); it.More(); it.Next()) {
+                if (it.Value().ShapeType() != TopAbs_FACE) {
+                    continue;
+                }
+                GProp_GProps props;
+                BRepGProp::SurfaceProperties(it.Value(), props);
+                const gp_Dir pull = side(props.CentreOfMass()) >= 0.0 ? normal : normal.Reversed();
+                maker.Add(TopoDS::Face(it.Value()), pull, angle, plane);
+                if (!maker.AddDone()) {
+                    return -1;
+                }
             }
         }
         maker.Build();
