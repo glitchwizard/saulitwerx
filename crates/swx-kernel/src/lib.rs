@@ -410,6 +410,31 @@ pub trait Kernel {
         angle: f64,
     ) -> Result<Self::Shape, KernelError>;
 
+    /// Drafts the `faces` of `s` about a parting plane like
+    /// [`Kernel::draft_parting`], with a different angle on each side, as
+    /// when one mold half needs more draft than the other.
+    ///
+    /// The pieces on the side `parting.dir` points to turn by `angle_front`,
+    /// those on the other side by `angle_back`, each about its line on the
+    /// plane. A positive angle makes the solid smaller moving away from the
+    /// plane on its side; a negative one makes it larger. A face on one side
+    /// only takes that side's angle. With equal angles the result is that of
+    /// [`Kernel::draft_parting`]. `s` is unchanged.
+    ///
+    /// It is [`KernelError::InvalidInput`], checked before the backend, for
+    /// every input [`Kernel::draft_parting`] rejects, with each of the two
+    /// angles checked as its `angle` is (zero, not finite, or |angle| ≥ π/2).
+    /// A face the backend can't draft is an error, and `s` is unchanged
+    /// either way.
+    fn draft_parting_asymmetric(
+        &self,
+        s: &Self::Shape,
+        faces: &[SubShape],
+        parting: Axis,
+        angle_front: f64,
+        angle_back: f64,
+    ) -> Result<Self::Shape, KernelError>;
+
     /// Drafts (tilts) faces of `s` by a constant `angle` in radians, each
     /// about its own fixed edge.
     ///
