@@ -531,6 +531,69 @@ impl Kernel for OcctKernel {
             .ok_or_else(|| backend("draft_parting"))
     }
 
+    /// Each face gets its own neutral plane: the plane normal to `pull`
+    /// through its fixed edge, whose line is then the face's line on that
+    /// plane (`ffi::draft_planes`).
+    fn draft_fixed_edges(
+        &self,
+        s: &OcctShape,
+        faces: &[(SubShape, SubShape)],
+        pull: [f64; 3],
+        angle: f64,
+    ) -> Result<OcctShape, KernelError> {
+        if !angle.is_finite() || angle == 0.0 || angle.abs() >= FRAC_PI_2 {
+            return Err(KernelError::InvalidInput(format!(
+                "draft angle must be finite, non-zero and below π/2 in size, got {angle}"
+            )));
+        }
+        let [x, y, z] = pull;
+        let len = (x * x + y * y + z * z).sqrt();
+        if !len.is_finite() || len == 0.0 {
+            return Err(KernelError::InvalidInput(format!(
+                "draft pull direction must be finite and non-zero, got {pull:?}"
+            )));
+        }
+        let dir = [x / len, y / len, z / len];
+        if faces.is_empty() {
+            return Err(KernelError::InvalidInput(
+                "the face list is empty".to_string(),
+            ));
+        }
+        let face_count = self.sub_shape_count(s, TopoKind::Face)?;
+        let edge_count = self.sub_shape_count(s, TopoKind::Edge)?;
+        let mut planes: Vec<(usize, [f64; 3])> = Vec::with_capacity(faces.len());
+        for &(face, edge) in faces {
+            validate_faces(&[face], face_count)?;
+            validate_edges(&[edge], edge_count)?;
+            if planes.iter().any(|&(f, _)| f == face.index) {
+                return Err(KernelError::InvalidInput(format!(
+                    "face {} is listed twice",
+                    face.index
+                )));
+            }
+            if !self.adjacent(s, edge, TopoKind::Face)?.contains(&face) {
+                return Err(KernelError::InvalidInput(format!(
+                    "edge {} does not bound face {}",
+                    edge.index, face.index
+                )));
+            }
+            let line = self.work_axis_on(s, edge).map_err(|_| {
+                KernelError::InvalidInput(format!("fixed edge {} is not straight", edge.index))
+            })?;
+            let cos: f64 = (0..3).map(|i| line.dir[i] * dir[i]).sum();
+            if cos.abs() > 1e-9 {
+                return Err(KernelError::InvalidInput(format!(
+                    "fixed edge {} is not perpendicular to the pull direction",
+                    edge.index
+                )));
+            }
+            planes.push((face.index, line.origin));
+        }
+        ffi::draft_planes(&s.0, &planes, dir, angle)
+            .map(OcctShape)
+            .ok_or_else(|| backend("draft_fixed_edges"))
+    }
+
     /// Cuts one cylinder per [`HoleCylinder`] from `s`: a circle on the
     /// plane through the start point normal to the drill direction, extruded
     /// along it ([`Kernel::make_face`], [`Kernel::extrude`], [`Kernel::cut`]).
@@ -3899,6 +3962,131 @@ mod tests {
         for bad in [f64::NAN, f64::INFINITY, FRAC_PI_2, -FRAC_PI_2, 2.0] {
             assert!(
                 invalid(K.draft_parting(&b, &[left], PULL_Z, bad)),
+                "angle {bad}"
+            );
+        }
+        assert_close(K.volume(&b).unwrap(), 6000.0);
+    }
+
+    /// The one edge of `s` whose bounding box is `min`–`max` (within 1e-6).
+    fn edge_in_box(s: &OcctShape, min: Point3, max: Point3) -> SubShape {
+        let n = K.sub_shape_count(s, TopoKind::Edge).unwrap();
+        let hits: Vec<SubShape> = (0..n)
+            .map(edge)
+            .filter(|&e| {
+                let b = K.sub_shape_bounding_box(s, e).unwrap();
+                (0..3)
+                    .all(|i| (b.min[i] - min[i]).abs() <= 1e-6 && (b.max[i] - max[i]).abs() <= 1e-6)
+            })
+            .collect();
+        assert_eq!(hits.len(), 1, "edges in box {min:?}–{max:?}");
+        hits[0]
+    }
+
+    const UP: [f64; 3] = [0.0, 0.0, 1.0];
+
+    #[test]
+    fn draft_fixed_edge_at_the_top_grows_the_box() {
+        let b = box_10x20x30();
+        let left = planar_face(&b, 0, 0.0);
+        let top_left = edge_in_box(&b, [0.0, 0.0, 30.0], [0.0, 20.0, 30.0]);
+        let r = K
+            .draft_fixed_edges(&b, &[(left, top_left)], UP, 5f64.to_radians())
+            .unwrap();
+        let t = 5f64.to_radians().tan();
+        assert_close(K.volume(&r).unwrap(), 6000.0 + 9000.0 * t);
+        assert_close(K.volume(&r).unwrap(), 6787.3980);
+        assert_box_close(
+            K.bounding_box(&r).unwrap(),
+            [-30.0 * t, 0.0, 0.0],
+            [10.0, 20.0, 30.0],
+        );
+        assert_eq!(K.body_count(&r).unwrap(), 1);
+        assert_eq!(K.sub_shape_count(&r, TopoKind::Face).unwrap(), 6);
+        assert_close(K.volume(&b).unwrap(), 6000.0);
+    }
+
+    #[test]
+    fn draft_fixed_edges_top_and_bottom_keep_the_volume() {
+        let b = box_10x20x30();
+        let left = planar_face(&b, 0, 0.0);
+        let right = planar_face(&b, 0, 10.0);
+        let top_left = edge_in_box(&b, [0.0, 0.0, 30.0], [0.0, 20.0, 30.0]);
+        let bottom_right = edge_in_box(&b, [10.0, 0.0, 0.0], [10.0, 20.0, 0.0]);
+        let r = K
+            .draft_fixed_edges(
+                &b,
+                &[(left, top_left), (right, bottom_right)],
+                UP,
+                5f64.to_radians(),
+            )
+            .unwrap();
+        let t = 5f64.to_radians().tan();
+        assert_close(K.volume(&r).unwrap(), 6000.0);
+        assert_box_close(
+            K.bounding_box(&r).unwrap(),
+            [-30.0 * t, 0.0, 0.0],
+            [10.0, 20.0, 30.0],
+        );
+        assert_face_box(
+            &r,
+            planar_face(&r, 2, 30.0),
+            [0.0, 0.0, 30.0],
+            [10.0 - 30.0 * t, 20.0, 30.0],
+        );
+        assert_eq!(K.sub_shape_count(&r, TopoKind::Face).unwrap(), 6);
+    }
+
+    #[test]
+    fn draft_fixed_edges_rejects_bad_inputs() {
+        let b = box_10x20x30();
+        let left = planar_face(&b, 0, 0.0);
+        let top_left = edge_in_box(&b, [0.0, 0.0, 30.0], [0.0, 20.0, 30.0]);
+        let top_right = edge_in_box(&b, [10.0, 0.0, 30.0], [10.0, 20.0, 30.0]);
+        let upright = edge_in_box(&b, [0.0, 0.0, 0.0], [0.0, 0.0, 30.0]);
+        let a = 5f64.to_radians();
+        let invalid =
+            |r: Result<OcctShape, KernelError>| matches!(r, Err(KernelError::InvalidInput(_)));
+        // An edge of another face, an edge parallel to pull, the same face twice.
+        assert!(invalid(K.draft_fixed_edges(
+            &b,
+            &[(left, top_right)],
+            UP,
+            a
+        )));
+        assert!(invalid(K.draft_fixed_edges(&b, &[(left, upright)], UP, a)));
+        assert!(invalid(K.draft_fixed_edges(
+            &b,
+            &[(left, top_left), (left, top_left)],
+            UP,
+            a
+        )));
+        assert!(invalid(K.draft_fixed_edges(&b, &[], UP, a)));
+        // Kinds swapped, indices out of range.
+        assert!(invalid(K.draft_fixed_edges(&b, &[(top_left, left)], UP, a)));
+        assert!(invalid(K.draft_fixed_edges(
+            &b,
+            &[(sub(TopoKind::Face, 6), top_left)],
+            UP,
+            a
+        )));
+        assert!(invalid(K.draft_fixed_edges(&b, &[(left, edge(12))], UP, a)));
+        // A pull the edge isn't perpendicular to.
+        assert!(invalid(K.draft_fixed_edges(
+            &b,
+            &[(left, top_left)],
+            [0.0, 1.0, 1.0],
+            a
+        )));
+        for pull in [[0.0; 3], [f64::NAN, 0.0, 1.0], [0.0, f64::INFINITY, 1.0]] {
+            assert!(
+                invalid(K.draft_fixed_edges(&b, &[(left, top_left)], pull, a)),
+                "pull {pull:?}"
+            );
+        }
+        for bad in [0.0, f64::NAN, f64::INFINITY, FRAC_PI_2, -FRAC_PI_2, 2.0] {
+            assert!(
+                invalid(K.draft_fixed_edges(&b, &[(left, top_left)], UP, bad)),
                 "angle {bad}"
             );
         }
