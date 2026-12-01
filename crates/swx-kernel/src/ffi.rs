@@ -254,6 +254,21 @@ extern "C" {
         out: *mut *mut RawShape,
     ) -> c_int;
     #[allow(clippy::too_many_arguments)]
+    fn swx_occt_draft_parting_asymmetric(
+        s: *const RawShape,
+        faces: *const usize,
+        n: usize,
+        ox: c_double,
+        oy: c_double,
+        oz: c_double,
+        nx: c_double,
+        ny: c_double,
+        nz: c_double,
+        angle_front: c_double,
+        angle_back: c_double,
+        out: *mut *mut RawShape,
+    ) -> c_int;
+    #[allow(clippy::too_many_arguments)]
     fn swx_occt_draft_planes(
         s: *const RawShape,
         faces: *const usize,
@@ -976,6 +991,42 @@ pub(crate) fn draft_parting(
             normal[1],
             normal[2],
             angle,
+            &mut raw,
+        )
+    };
+    take(status, raw)
+}
+
+/// Like [`draft_parting`], but the pieces on the side `normal` points to are
+/// drafted by `angle_front` and the others by `angle_back`. `None` on the
+/// same failures.
+pub(crate) fn draft_parting_asymmetric(
+    s: &ShapeHandle,
+    faces: &[usize],
+    origin: [f64; 3],
+    normal: [f64; 3],
+    angle_front: f64,
+    angle_back: f64,
+) -> Option<ShapeHandle> {
+    let mut raw = ptr::null_mut();
+    // SAFETY: `s` is a live handle read-only for the call and not retained;
+    // `faces` points to `faces.len()` readable `usize`s (`size_t` layout) that
+    // the shim only reads during the call; the coordinates and angles are
+    // plain values; `raw` is a valid out-pointer that receives a new,
+    // independently owned handle.
+    let status = unsafe {
+        swx_occt_draft_parting_asymmetric(
+            s.0.as_ptr(),
+            faces.as_ptr(),
+            faces.len(),
+            origin[0],
+            origin[1],
+            origin[2],
+            normal[0],
+            normal[1],
+            normal[2],
+            angle_front,
+            angle_back,
             &mut raw,
         )
     };

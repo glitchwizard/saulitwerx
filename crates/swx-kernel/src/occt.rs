@@ -543,6 +543,29 @@ impl Kernel for OcctKernel {
             .ok_or_else(|| backend("draft_parting"))
     }
 
+    fn draft_parting_asymmetric(
+        &self,
+        s: &OcctShape,
+        faces: &[SubShape],
+        parting: Axis,
+        angle_front: f64,
+        angle_back: f64,
+    ) -> Result<OcctShape, KernelError> {
+        // Each angle gets the checks `draft_parting` gives its one angle.
+        let (indices, normal) = self.draft_inputs(s, faces, parting, angle_front)?;
+        self.draft_inputs(s, faces, parting, angle_back)?;
+        ffi::draft_parting_asymmetric(
+            &s.0,
+            &indices,
+            parting.origin,
+            normal,
+            angle_front,
+            angle_back,
+        )
+        .map(OcctShape)
+        .ok_or_else(|| backend("draft_parting_asymmetric"))
+    }
+
     /// Each face gets its own neutral plane: the plane normal to `pull`
     /// through its fixed edge, whose line is then the face's line on that
     /// plane (`ffi::draft_planes`).
@@ -4026,6 +4049,136 @@ mod tests {
                 "angle {bad}"
             );
         }
+        assert_close(K.volume(&b).unwrap(), 6000.0);
+    }
+
+    #[test]
+    fn draft_parting_asymmetric_one_face() {
+        let b = parted_box();
+        let left = planar_face(&b, 0, 0.0);
+        let (front, back) = (5f64.to_radians(), 10f64.to_radians());
+        let r = K
+            .draft_parting_asymmetric(&b, &[left], PULL_Z, front, back)
+            .unwrap();
+        let (tf, tb) = (front.tan(), back.tan());
+        assert_close(K.volume(&r).unwrap(), 6000.0 - 2250.0 * (tf + tb));
+        assert_close(K.volume(&r).unwrap(), 5406.4148);
+        assert_box_close(
+            K.bounding_box(&r).unwrap(),
+            [0.0, 0.0, -15.0],
+            [10.0, 20.0, 15.0],
+        );
+        // The top cap loses 15·tan 5°, the bottom cap 15·tan 10°.
+        assert_face_box(
+            &r,
+            planar_face(&r, 2, 15.0),
+            [15.0 * tf, 0.0, 15.0],
+            [10.0, 20.0, 15.0],
+        );
+        assert_face_box(
+            &r,
+            planar_face(&r, 2, -15.0),
+            [15.0 * tb, 0.0, -15.0],
+            [10.0, 20.0, -15.0],
+        );
+        assert_eq!(K.body_count(&r).unwrap(), 1);
+        assert_eq!(K.sub_shape_count(&r, TopoKind::Face).unwrap(), 7);
+        assert_close(K.volume(&b).unwrap(), 6000.0);
+    }
+
+    #[test]
+    fn draft_parting_asymmetric_two_faces() {
+        let b = parted_box();
+        let sides = [planar_face(&b, 0, 0.0), planar_face(&b, 0, 10.0)];
+        let (front, back) = (5f64.to_radians(), 10f64.to_radians());
+        let r = K
+            .draft_parting_asymmetric(&b, &sides, PULL_Z, front, back)
+            .unwrap();
+        assert_close(
+            K.volume(&r).unwrap(),
+            6000.0 - 4500.0 * (front.tan() + back.tan()),
+        );
+        assert_close(K.volume(&r).unwrap(), 4812.8296);
+        assert_eq!(K.body_count(&r).unwrap(), 1);
+        assert_eq!(K.sub_shape_count(&r, TopoKind::Face).unwrap(), 8);
+    }
+
+    #[test]
+    fn draft_parting_asymmetric_with_equal_angles_is_draft_parting() {
+        let b = parted_box();
+        let left = planar_face(&b, 0, 0.0);
+        let a = 5f64.to_radians();
+        let r = K
+            .draft_parting_asymmetric(&b, &[left], PULL_Z, a, a)
+            .unwrap();
+        let d = K.draft_parting(&b, &[left], PULL_Z, a).unwrap();
+        let (vr, vd) = (K.volume(&r).unwrap(), K.volume(&d).unwrap());
+        assert!((vr - vd).abs() <= 1e-9 * vd, "{vr} vs {vd}");
+        assert_eq!(
+            K.sub_shape_count(&r, TopoKind::Face).unwrap(),
+            K.sub_shape_count(&d, TopoKind::Face).unwrap()
+        );
+    }
+
+    #[test]
+    fn draft_parting_asymmetric_rejects_bad_inputs() {
+        let b = parted_box();
+        let left = planar_face(&b, 0, 0.0);
+        let a = 5f64.to_radians();
+        let invalid =
+            |r: Result<OcctShape, KernelError>| matches!(r, Err(KernelError::InvalidInput(_)));
+        // The cases the issue names.
+        assert!(invalid(K.draft_parting_asymmetric(
+            &b,
+            &[left],
+            PULL_Z,
+            a,
+            0.0
+        )));
+        assert!(invalid(K.draft_parting_asymmetric(
+            &b,
+            &[left],
+            PULL_Z,
+            f64::NAN,
+            a
+        )));
+        assert!(invalid(K.draft_parting_asymmetric(
+            &b,
+            &[left],
+            PULL_Z,
+            a,
+            FRAC_PI_2
+        )));
+        // What `draft_parting` rejects, on either angle.
+        for bad in [0.0, f64::NAN, f64::INFINITY, FRAC_PI_2, -FRAC_PI_2, 2.0] {
+            assert!(
+                invalid(K.draft_parting_asymmetric(&b, &[left], PULL_Z, bad, a)),
+                "front {bad}"
+            );
+            assert!(
+                invalid(K.draft_parting_asymmetric(&b, &[left], PULL_Z, a, bad)),
+                "back {bad}"
+            );
+        }
+        assert!(invalid(K.draft_parting_asymmetric(&b, &[], PULL_Z, a, a)));
+        assert!(invalid(K.draft_parting_asymmetric(
+            &b,
+            &[sub(TopoKind::Face, 6)],
+            PULL_Z,
+            a,
+            a
+        )));
+        let no_dir = Axis {
+            origin: [0.0; 3],
+            dir: [0.0; 3],
+        };
+        assert!(invalid(K.draft_parting_asymmetric(
+            &b,
+            &[left],
+            no_dir,
+            a,
+            a
+        )));
         assert_close(K.volume(&b).unwrap(), 6000.0);
     }
 

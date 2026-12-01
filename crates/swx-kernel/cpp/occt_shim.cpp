@@ -1523,16 +1523,15 @@ int swx_occt_draft(const SwxShape* s, const size_t* faces, size_t n, double ox, 
 // isn't crossed) is drafted by `angle` with the parting plane as its neutral
 // plane and the pull pointing away from the plane on the piece's side,
 // judged by the piece's center of mass (BRepOffsetAPI_DraftAngle::Add, OCCT
-// reference documentation). Fails if an index is out of range, if the normal
-// is zero, if OCCT can't build the result, or if the result is not a valid
-// shape. `s` is never modified.
-int swx_occt_draft_parting(const SwxShape* s, const size_t* faces, size_t n, double ox,
-                           double oy, double oz, double nx, double ny, double nz, double angle,
-                           SwxShape** out) noexcept {
-    if (s == nullptr || faces == nullptr || out == nullptr || n == 0) {
-        return -1;
-    }
-    try {
+// reference documentation). Pieces on the side the normal points to take
+// `angle_front`, the others `angle_back`. Fails if an index is out of range,
+// if the normal is zero, if OCCT can't build the result, or if the result is
+// not a valid shape. `s` is never modified. Throws on OCCT failures; the
+// extern "C" callers catch.
+static int draft_parting_sides(const SwxShape* s, const size_t* faces, size_t n, double ox,
+                               double oy, double oz, double nx, double ny, double nz,
+                               double angle_front, double angle_back, SwxShape** out) {
+    {
         const gp_Vec v(nx, ny, nz);
         if (!(v.Magnitude() > 0.0)) {
             return -1;
@@ -1621,8 +1620,10 @@ int swx_occt_draft_parting(const SwxShape* s, const size_t* faces, size_t n, dou
                 }
                 GProp_GProps props;
                 BRepGProp::SurfaceProperties(it.Value(), props);
-                const gp_Dir pull = side(props.CentreOfMass()) >= 0.0 ? normal : normal.Reversed();
-                maker.Add(TopoDS::Face(it.Value()), pull, angle, plane);
+                const bool front = side(props.CentreOfMass()) >= 0.0;
+                const gp_Dir pull = front ? normal : normal.Reversed();
+                maker.Add(TopoDS::Face(it.Value()), pull, front ? angle_front : angle_back,
+                          plane);
                 if (!maker.AddDone()) {
                     return -1;
                 }
@@ -1637,6 +1638,36 @@ int swx_occt_draft_parting(const SwxShape* s, const size_t* faces, size_t n, dou
             return -1;
         }
         return emit(result, out);
+    }
+}
+
+// draft_parting_sides with the same `angle` on both sides
+// (Kernel::draft_parting).
+int swx_occt_draft_parting(const SwxShape* s, const size_t* faces, size_t n, double ox,
+                           double oy, double oz, double nx, double ny, double nz, double angle,
+                           SwxShape** out) noexcept {
+    if (s == nullptr || faces == nullptr || out == nullptr || n == 0) {
+        return -1;
+    }
+    try {
+        return draft_parting_sides(s, faces, n, ox, oy, oz, nx, ny, nz, angle, angle, out);
+    } catch (...) {
+        return -1;
+    }
+}
+
+// draft_parting_sides with `angle_front` on the side (nx, ny, nz) points to
+// and `angle_back` on the other (Kernel::draft_parting_asymmetric).
+int swx_occt_draft_parting_asymmetric(const SwxShape* s, const size_t* faces, size_t n,
+                                      double ox, double oy, double oz, double nx, double ny,
+                                      double nz, double angle_front, double angle_back,
+                                      SwxShape** out) noexcept {
+    if (s == nullptr || faces == nullptr || out == nullptr || n == 0) {
+        return -1;
+    }
+    try {
+        return draft_parting_sides(s, faces, n, ox, oy, oz, nx, ny, nz, angle_front, angle_back,
+                                   out);
     } catch (...) {
         return -1;
     }
