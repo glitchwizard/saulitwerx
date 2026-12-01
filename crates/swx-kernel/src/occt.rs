@@ -124,6 +124,35 @@ impl OcctKernel {
         validate_index(of, self.sub_shape_count(s, kind)?)?;
         ffi::sub_shape_measure(&s.0, kind.code(), of.index).ok_or_else(|| backend(op))
     }
+
+    /// The input checks shared by [`Kernel::draft`] and
+    /// [`Kernel::draft_parting`]: the angle, the plane's origin and
+    /// direction, and the face list. Returns the face indices (sorted, no
+    /// duplicates) and the unit direction.
+    fn draft_inputs(
+        &self,
+        s: &OcctShape,
+        faces: &[SubShape],
+        plane: Axis,
+        angle: f64,
+    ) -> Result<(Vec<usize>, [f64; 3]), KernelError> {
+        if !angle.is_finite() || angle == 0.0 || angle.abs() >= FRAC_PI_2 {
+            return Err(KernelError::InvalidInput(format!(
+                "draft angle must be finite, non-zero and below π/2 in size, got {angle}"
+            )));
+        }
+        validate_point("draft neutral origin", plane.origin)?;
+        let [x, y, z] = plane.dir;
+        let len = (x * x + y * y + z * z).sqrt();
+        if !len.is_finite() || len == 0.0 {
+            return Err(KernelError::InvalidInput(format!(
+                "draft pull direction must be finite and non-zero, got {:?}",
+                plane.dir
+            )));
+        }
+        let indices = validate_faces(faces, self.sub_shape_count(s, TopoKind::Face)?)?;
+        Ok((indices, [x / len, y / len, z / len]))
+    }
 }
 
 impl Kernel for OcctKernel {
@@ -483,25 +512,23 @@ impl Kernel for OcctKernel {
         neutral: Axis,
         angle: f64,
     ) -> Result<OcctShape, KernelError> {
-        if !angle.is_finite() || angle == 0.0 || angle.abs() >= FRAC_PI_2 {
-            return Err(KernelError::InvalidInput(format!(
-                "draft angle must be finite, non-zero and below π/2 in size, got {angle}"
-            )));
-        }
-        validate_point("draft neutral origin", neutral.origin)?;
-        let [x, y, z] = neutral.dir;
-        let len = (x * x + y * y + z * z).sqrt();
-        if !len.is_finite() || len == 0.0 {
-            return Err(KernelError::InvalidInput(format!(
-                "draft pull direction must be finite and non-zero, got {:?}",
-                neutral.dir
-            )));
-        }
-        let indices = validate_faces(faces, self.sub_shape_count(s, TopoKind::Face)?)?;
-        let dir = [x / len, y / len, z / len];
+        let (indices, dir) = self.draft_inputs(s, faces, neutral, angle)?;
         ffi::draft(&s.0, &indices, neutral.origin, dir, angle)
             .map(OcctShape)
             .ok_or_else(|| backend("draft"))
+    }
+
+    fn draft_parting(
+        &self,
+        s: &OcctShape,
+        faces: &[SubShape],
+        parting: Axis,
+        angle: f64,
+    ) -> Result<OcctShape, KernelError> {
+        let (indices, normal) = self.draft_inputs(s, faces, parting, angle)?;
+        ffi::draft_parting(&s.0, &indices, parting.origin, normal, angle)
+            .map(OcctShape)
+            .ok_or_else(|| backend("draft_parting"))
     }
 
     /// Cuts one cylinder per [`HoleCylinder`] from `s`: a circle on the
@@ -3762,6 +3789,119 @@ mod tests {
             ),
             "drafting the top face should fail"
         );
+        assert_close(K.volume(&b).unwrap(), 6000.0);
+    }
+
+    /// Box [0,10]×[0,20]×[−15,15]: the parting plane z = 0 cuts it in half.
+    fn parted_box() -> OcctShape {
+        K.make_box([0.0, 0.0, -15.0], [10.0, 20.0, 30.0]).unwrap()
+    }
+
+    #[test]
+    fn draft_parting_one_face_tapers_both_halves() {
+        let b = parted_box();
+        let left = planar_face(&b, 0, 0.0);
+        let r = K
+            .draft_parting(&b, &[left], PULL_Z, 5f64.to_radians())
+            .unwrap();
+        let t = 5f64.to_radians().tan();
+        assert_close(K.volume(&r).unwrap(), 6000.0 - 4500.0 * t);
+        assert_close(K.volume(&r).unwrap(), 5606.3010);
+        assert_box_close(
+            K.bounding_box(&r).unwrap(),
+            [0.0, 0.0, -15.0],
+            [10.0, 20.0, 15.0],
+        );
+        // Both caps lose 15·tan 5° on the x = 0 side.
+        for z in [15.0, -15.0] {
+            assert_face_box(
+                &r,
+                planar_face(&r, 2, z),
+                [15.0 * t, 0.0, z],
+                [10.0, 20.0, z],
+            );
+        }
+        assert_eq!(K.body_count(&r).unwrap(), 1);
+        assert_eq!(K.sub_shape_count(&r, TopoKind::Face).unwrap(), 7);
+        assert_close(K.volume(&b).unwrap(), 6000.0);
+    }
+
+    #[test]
+    fn draft_parting_two_faces() {
+        let b = parted_box();
+        let sides = [planar_face(&b, 0, 0.0), planar_face(&b, 0, 10.0)];
+        let r = K
+            .draft_parting(&b, &sides, PULL_Z, 5f64.to_radians())
+            .unwrap();
+        let t = 5f64.to_radians().tan();
+        assert_close(K.volume(&r).unwrap(), 6000.0 - 9000.0 * t);
+        assert_close(K.volume(&r).unwrap(), 5212.6020);
+        assert_box_close(
+            K.bounding_box(&r).unwrap(),
+            [0.0, 0.0, -15.0],
+            [10.0, 20.0, 15.0],
+        );
+        assert_eq!(K.body_count(&r).unwrap(), 1);
+        assert_eq!(K.sub_shape_count(&r, TopoKind::Face).unwrap(), 8);
+    }
+
+    #[test]
+    fn draft_parting_face_on_one_side_drafts_away_from_the_plane() {
+        // The plane z = −30 misses the box; pull points up, away from it.
+        let b = parted_box();
+        let left = planar_face(&b, 0, 0.0);
+        let below = Axis {
+            origin: [0.0, 0.0, -30.0],
+            dir: [0.0, 0.0, 1.0],
+        };
+        let r = K.draft_parting(&b, &[left], below, 5f64.to_radians());
+        let d = K.draft(&b, &[left], below, 5f64.to_radians());
+        match (r, d) {
+            (Ok(r), Ok(d)) => {
+                assert_close(K.volume(&r).unwrap(), K.volume(&d).unwrap());
+                assert_eq!(K.sub_shape_count(&r, TopoKind::Face).unwrap(), 6);
+            }
+            (r, d) => panic!("both should build: {:?} / {:?}", r.err(), d.err()),
+        }
+    }
+
+    #[test]
+    fn draft_parting_rejects_bad_inputs() {
+        let b = parted_box();
+        let left = planar_face(&b, 0, 0.0);
+        let a = 5f64.to_radians();
+        let invalid =
+            |r: Result<OcctShape, KernelError>| matches!(r, Err(KernelError::InvalidInput(_)));
+        assert!(invalid(K.draft_parting(&b, &[left], PULL_Z, 0.0)));
+        assert!(invalid(K.draft_parting(&b, &[], PULL_Z, a)));
+        assert!(invalid(K.draft_parting(&b, &[left, edge(0)], PULL_Z, a)));
+        assert!(invalid(K.draft_parting(
+            &b,
+            &[sub(TopoKind::Face, 6)],
+            PULL_Z,
+            a
+        )));
+        for dir in [[0.0; 3], [f64::NAN, 0.0, 1.0], [0.0, f64::INFINITY, 1.0]] {
+            let parting = Axis {
+                origin: [0.0; 3],
+                dir,
+            };
+            assert!(
+                invalid(K.draft_parting(&b, &[left], parting, a)),
+                "dir {dir:?}"
+            );
+        }
+        let parting = Axis {
+            origin: [f64::NAN, 0.0, 0.0],
+            dir: [0.0, 0.0, 1.0],
+        };
+        assert!(invalid(K.draft_parting(&b, &[left], parting, a)));
+        for bad in [f64::NAN, f64::INFINITY, FRAC_PI_2, -FRAC_PI_2, 2.0] {
+            assert!(
+                invalid(K.draft_parting(&b, &[left], PULL_Z, bad)),
+                "angle {bad}"
+            );
+        }
         assert_close(K.volume(&b).unwrap(), 6000.0);
     }
 

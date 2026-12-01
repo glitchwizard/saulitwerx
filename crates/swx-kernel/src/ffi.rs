@@ -234,6 +234,20 @@ extern "C" {
         angle: c_double,
         out: *mut *mut RawShape,
     ) -> c_int;
+    #[allow(clippy::too_many_arguments)]
+    fn swx_occt_draft_parting(
+        s: *const RawShape,
+        faces: *const usize,
+        n: usize,
+        ox: c_double,
+        oy: c_double,
+        oz: c_double,
+        nx: c_double,
+        ny: c_double,
+        nz: c_double,
+        angle: c_double,
+        out: *mut *mut RawShape,
+    ) -> c_int;
     fn swx_occt_chamfer_asymmetric(
         mode: c_int,
         s: *const RawShape,
@@ -895,6 +909,43 @@ pub(crate) fn draft(
             dir[0],
             dir[1],
             dir[2],
+            angle,
+            &mut raw,
+        )
+    };
+    take(status, raw)
+}
+
+/// Drafts the faces at the 0-based `faces` indices of `s` by `angle` radians
+/// about the parting plane through `origin` normal to `normal`: each face is
+/// split where the plane crosses it, and each piece is drafted with the pull
+/// pointing away from the plane on its side (positive: smaller moving away).
+/// `None` on any failure, including an empty list, an index out of range, a
+/// zero `normal` or a result the shim finds invalid.
+pub(crate) fn draft_parting(
+    s: &ShapeHandle,
+    faces: &[usize],
+    origin: [f64; 3],
+    normal: [f64; 3],
+    angle: f64,
+) -> Option<ShapeHandle> {
+    let mut raw = ptr::null_mut();
+    // SAFETY: `s` is a live handle read-only for the call and not retained;
+    // `faces` points to `faces.len()` readable `usize`s (`size_t` layout) that
+    // the shim only reads during the call; the coordinates and angle are plain
+    // values; `raw` is a valid out-pointer that receives a new, independently
+    // owned handle.
+    let status = unsafe {
+        swx_occt_draft_parting(
+            s.0.as_ptr(),
+            faces.as_ptr(),
+            faces.len(),
+            origin[0],
+            origin[1],
+            origin[2],
+            normal[0],
+            normal[1],
+            normal[2],
             angle,
             &mut raw,
         )

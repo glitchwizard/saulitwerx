@@ -383,6 +383,33 @@ pub trait Kernel {
         angle: f64,
     ) -> Result<Self::Shape, KernelError>;
 
+    /// Drafts (tilts) the `faces` of `s` by a constant `angle` in radians
+    /// about a parting plane, as both halves of a mold would.
+    ///
+    /// The parting plane passes through `parting.origin` and is normal to
+    /// `parting.dir` (normalized first). Each face is split where the plane
+    /// crosses it; on each side the piece turns by `angle` about its line on
+    /// the plane, which stays where it is. A positive `angle` makes the
+    /// solid smaller moving away from the plane on both sides; a negative one
+    /// makes it larger. A face on one side only is drafted as
+    /// [`Kernel::draft`] would with the pull pointing away from the plane.
+    /// Duplicate faces count once.
+    ///
+    /// It is [`KernelError::InvalidInput`], checked before the backend, for
+    /// every input [`Kernel::draft`] rejects: `faces` empty, an entry that is
+    /// not a face or whose index is out of range, `parting.dir` zero-length
+    /// or not finite, `parting.origin` not finite, or `angle` zero, not
+    /// finite or with |angle| ≥ π/2. A face the backend can't draft (e.g.
+    /// one lying in the parting plane), or a crossed face of a shape with
+    /// more than one solid, is an error, and `s` is unchanged either way.
+    fn draft_parting(
+        &self,
+        s: &Self::Shape,
+        faces: &[SubShape],
+        parting: Axis,
+        angle: f64,
+    ) -> Result<Self::Shape, KernelError>;
+
     /// Removes a hole of `kind` and `depth` from `s`.
     ///
     /// `at.origin` is the hole's center on the start face and `at.dir`
