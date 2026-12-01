@@ -361,6 +361,18 @@ pub trait Kernel {
         faces: &[(SubShape, f64)],
     ) -> Result<Self::Shape, KernelError>;
 
+    /// Hollows `s` into a closed shell: the walls grow inward by `thickness`
+    /// from every face, no face is removed, and the result is one solid
+    /// enclosing a closed inner cavity (a sealed float or tank).
+    ///
+    /// The outer faces and the bounding box are unchanged; corners of the
+    /// cavity are joined with arcs where the offset needs them, as in
+    /// [`Kernel::shell`]. It is [`KernelError::InvalidInput`], checked before
+    /// the backend, when `thickness` is not finite or ≤ 0, or when `s` has no
+    /// solid. A thickness the backend can't build (e.g. half the part's
+    /// smallest width or more) is an error, and `s` is unchanged either way.
+    fn shell_closed(&self, s: &Self::Shape, thickness: f64) -> Result<Self::Shape, KernelError>;
+
     /// Drafts (tilts) the `faces` of `s` by a constant `angle` in radians.
     ///
     /// The neutral plane passes through `neutral.origin` and is normal to

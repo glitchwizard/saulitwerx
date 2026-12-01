@@ -220,6 +220,11 @@ extern "C" {
         n_faces: usize,
         out: *mut *mut RawShape,
     ) -> c_int;
+    fn swx_occt_shell_closed(
+        s: *const RawShape,
+        thickness: c_double,
+        out: *mut *mut RawShape,
+    ) -> c_int;
     #[allow(clippy::too_many_arguments)]
     fn swx_occt_draft(
         s: *const RawShape,
@@ -890,6 +895,18 @@ pub(crate) fn shell_varying(
             &mut raw,
         )
     };
+    take(status, raw)
+}
+
+/// Hollows `s` inward by `thickness` with no face removed, leaving a closed
+/// inner cavity. `None` on any failure, including a thickness not > 0, a
+/// wall too thick for the part or a result the shim finds invalid.
+pub(crate) fn shell_closed(s: &ShapeHandle, thickness: f64) -> Option<ShapeHandle> {
+    let mut raw = ptr::null_mut();
+    // SAFETY: `s` is a live handle read-only for the call and not retained;
+    // `raw` is a valid out-pointer that receives a new, independently owned
+    // handle.
+    let status = unsafe { swx_occt_shell_closed(s.0.as_ptr(), thickness, &mut raw) };
     take(status, raw)
 }
 

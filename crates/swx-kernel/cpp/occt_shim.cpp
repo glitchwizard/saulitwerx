@@ -33,6 +33,7 @@
 #include <BRepMesh_IncrementalMesh.hxx>
 #include <BRepOffset_MakeOffset.hxx>
 #include <BRepOffsetAPI_DraftAngle.hxx>
+#include <BRepOffsetAPI_MakeOffsetShape.hxx>
 #include <BRepOffsetAPI_MakePipe.hxx>
 #include <BRepOffsetAPI_MakePipeShell.hxx>
 #include <BRepOffsetAPI_MakeThickSolid.hxx>
@@ -1394,6 +1395,65 @@ int swx_occt_shell_varying(const SwxShape* s, const size_t* open, size_t n_open,
         }
         const TopoDS_Shape result = maker.Shape();
         if (result.IsNull() || !BRepCheck_Analyzer(result).IsValid()) {
+            return -1;
+        }
+        return emit(result, out);
+    } catch (...) {
+        return -1;
+    }
+}
+
+// Volume of `shape` (BRepGProp::VolumeProperties). Throws on OCCT failures;
+// the extern "C" callers catch.
+static double shape_volume(const TopoDS_Shape& shape) {
+    GProp_GProps props;
+    BRepGProp::VolumeProperties(shape, props);
+    return props.Mass();
+}
+
+// Hollows `s` with no face removed, leaving a closed inner cavity: the solid
+// is offset inward by `thickness` (OCCT reference documentation,
+// BRepOffsetAPI_MakeOffsetShape::PerformByJoin, arc joins as in
+// swx_occt_shell), and that offset solid is cut from `s` (BRepAlgoAPI_Cut),
+// which leaves one solid bounded by the original outer shell and the offset
+// faces as an inner shell. Fails if `thickness` is not > 0, if OCCT can't
+// build the offset or the cut, if the offset has no solid or no volume, if
+// the cut didn't remove exactly the offset's volume (the cavity must lie
+// inside `s`; a too-thick wall makes the offset collapse or turn inside out),
+// or if the result is not a valid shape. `s` itself is never modified.
+int swx_occt_shell_closed(const SwxShape* s, double thickness, SwxShape** out) noexcept {
+    if (s == nullptr || out == nullptr || !(thickness > 0.0)) {
+        return -1;
+    }
+    try {
+        constexpr double kTolerance = 1.0e-6;
+        BRepOffsetAPI_MakeOffsetShape offset;
+        offset.PerformByJoin(s->shape, -thickness, kTolerance, BRepOffset_Skin, Standard_False,
+                             Standard_False, GeomAbs_Arc);
+        if (!offset.IsDone()) {
+            return -1;
+        }
+        const TopoDS_Shape inner = offset.Shape();
+        if (inner.IsNull() || !BRepCheck_Analyzer(inner).IsValid()) {
+            return -1;
+        }
+        TopTools_IndexedMapOfShape solids;
+        TopExp::MapShapes(inner, TopAbs_SOLID, solids);
+        const double outer_volume = shape_volume(s->shape);
+        const double cavity = shape_volume(inner);
+        if (solids.Extent() == 0 || !(cavity > 0.0) || !(cavity < outer_volume)) {
+            return -1;
+        }
+        BRepAlgoAPI_Cut cut(s->shape, inner);
+        if (!cut.IsDone() || cut.HasErrors()) {
+            return -1;
+        }
+        const TopoDS_Shape result = cut.Shape();
+        if (result.IsNull() || !BRepCheck_Analyzer(result).IsValid()) {
+            return -1;
+        }
+        const double expected = outer_volume - cavity;
+        if (std::abs(shape_volume(result) - expected) > 1.0e-6 * outer_volume) {
             return -1;
         }
         return emit(result, out);
