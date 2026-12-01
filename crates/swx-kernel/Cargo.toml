@@ -162,3 +162,15 @@ required-features = ["occt"]
 [[example]]
 name = "shell_walls"
 required-features = ["occt"]
+
+[[example]]
+name = "draft_parting"
+required-features = ["occt"]
+
+[[example]]
+name = "draft_fixed_edges"
+required-features = ["occt"]
+
+[[example]]
+name = "shell_closed"
+required-features = ["occt"]

@@ -96,6 +96,10 @@
     ("Pull direction", [The way a part leaves its mold. Draft makes the part smaller along it.]),
     ("Rolling back", [Moving the end-of-part marker up the history, so the features below it are kept but not used.]),
     ("Shell", [A feature that hollows a solid, leaving walls of one thickness and openings where its open faces were.]),
+    ("Closed shell", [A shell with no opening: walls grown inward from every face round a sealed space inside, as in a float.]),
+    ("Parting line", [The line round a molded part where the two halves of the mold meet. The part is widest there.]),
+    ("Parting plane", [The flat plane through a parting line. A draft about it tilts faces away from it on both sides.]),
+    ("Fixed edge", [In a draft, the edge a face turns about. It stays where it is while the face tilts.]),
     ("Fillet", [A rounded face along an edge in place of the sharp edge, with a set radius.]),
     ("Fixed", [A constraint that keeps a point at exact coordinates.]),
     ("Fully constrained", [A sketch whose constraints and dimensions leave nothing free to move.]),
@@ -170,6 +174,14 @@
 }
 
 = What's new
+
+== 2026-12-01: draft for two-part molds, draft about each face's own edge, and sealed shells
+
+- *New for developers:* draft the sides of a part away from a parting plane, above and below it, as both halves of a mold need, with one angle or a different angle on each side (@sec-draft-parting).
+- *New for developers:* draft each face about an edge of its own, so a boss keeps its footprint on the base it stands on (@sec-draft-fixed-edges).
+- *New for developers:* hollow a part with no opening at all, leaving a sealed space inside, like a float or a tank (@sec-shell-closed).
+- *Pictures:* a block drafted about a parting plane, evenly and unevenly; a stepped part before and after drafting each side about its own edge; a sealed block and ball cut open.
+- Reference: `draft_parting`, `draft_parting_asymmetric`, `draft_fixed_edges`, `shell_closed`, and three new samples. Help: five new error messages, new common mistakes, and the known limitations updated. Glossary: four new terms, from closed shell to parting plane.
 
 == 2026-11-30: shells centered on the faces, and walls of different thicknesses
 
@@ -491,7 +503,7 @@ Later milestones add assemblies, 2D drawings and exploded views. The full plan i
         [`min_distance`], [gap between shapes],
         [`angle` · `circle_of`], [angle; circle size],
         [`edge_length` · `face_area`], [length, area],
-        [`shell…` · `draft`], [hollow; tilt for a mold],
+        [`shell…` · `draft…`], [hollow; tilt for a mold],
         [`loft` · `sweep`], [blend / follow a path],
         [`helical_sweep`], [spring, coil],
         [`offset` · `midplane`], [work planes],

@@ -24,7 +24,7 @@ Three things set a draft:
   caption: [A 40 × 25 × 20 mm block, drafted three ways. The neutral plane is the bottom and the part is pulled up, so the bottom keeps its size and the top changes: 1.75 mm in from each tilted side at 5°, 1.75 mm out at −5°.],
 ) <fig-draft>
 
-*In Saulitwerx today:* the geometry engine can draft flat faces of a solid by one angle, about one neutral plane. You give the faces by their numbers in the solid (@sec-topology), and the neutral plane as a point and the pull direction. Every face in one call gets the same angle. A draft isn't recorded in a part's history yet.
+*In Saulitwerx today:* the geometry engine can draft flat faces of a solid three ways: about one neutral plane (@sec-draft); about a parting plane, tilting away from it on both sides, by one angle or by a different angle on each side (@sec-draft-parting); and each face about an edge of its own (@sec-draft-fixed-edges). You give the faces and edges by their numbers in the solid (@sec-topology). Every face in one call gets the same angle, except that the two sides of a parting plane can differ. A draft isn't recorded in a part's history yet.
 
 == Draft the sides of a block <sec-draft>
 
@@ -71,13 +71,123 @@ The program is `crates/swx-kernel/examples/draft_block.rs`. It does two things.
 
 #caution(title: [Angles are in radians])[`5.0` means 5 radians, which is refused. Write `5f64.to_radians()`. The angle must not be zero, and must be less than π/2 (90°) either way.]
 
+== Draft both halves of a mold <sec-draft-parting>
+
+#idx("draft, about a parting plane")
+Many molds come apart in two halves. One half lifts off upward and the other drops away downward, and the part sits between them. The line where the two halves meet runs round the part; it is the #term[parting line], and the flat plane through it is the #term[parting plane]. Above that line the sides must lean in as they go up, and below it they must lean in as they go down, so the part is widest at the parting line and comes free of both halves.
+
+An ordinary draft can't do that: it tilts each face one way only. A draft about a parting plane splits each side where the plane crosses it, and tilts each piece away from the plane. The line on the plane stays where it is. A positive angle makes the part smaller moving away from the plane on both sides.
+
+The two halves don't have to match. A half with a textured surface, or a deeper half, often needs more draft than the other. You can then give each side its own angle. The side the plane's direction points to is the _front_ side; the other is the _back_ side.
+
+#task-intro(
+  goal: [Tilt the sides of a block away from a parting plane halfway up: 5° both ways, then 5° above and 2° below.],
+  needs: [Saulitwerx built with OpenCascade, and `swx-qa` built with it too (@ch-install).],
+  time: [5 minutes.],
+)
+
+#steps(
+  [#block(breakable: false)[Run the sample program, and tell it to save its file in the `draft` folder:
+  #term-block("cargo run -p swx-kernel --features occt --example draft_parting -- draft")
+  It prints the block's size at the bottom, at the parting line and at the top, for the block and three drafts, then three errors on purpose, then the file it wrote:
+  #term-block(label: "Output", "block           bottom 40.00×25.00  parting 40.00×25.00  top 40.00×25.00\n5° both sides   bottom 38.25×23.25  parting 40.00×25.00  top 38.25×23.25\n5° up, 2° down  bottom 39.30×24.30  parting 40.00×25.00  top 38.25×23.25\n5° up, 5° down  bottom 38.25×23.25  parting 40.00×25.00  top 38.25×23.25\ndown 0° -> error: invalid input: draft angle must be finite, non-zero and\n    below π/2 in size, got 0\nup 90° -> error: invalid input: draft angle must be finite, non-zero and\n    below π/2 in size, got 1.5707963267948966\nno faces -> error: invalid input: the face list is empty\n…  (the geometry engine's file reports)\nwrote draft/draft-parting.step")
+  Two long error lines are wrapped here to fit the page.]],
+  [Read the `5° both sides` line. The block is 20 mm tall and the parting plane is halfway up, so each half is 10 mm. Each side leans in by 10 × tan 5° = 0.875 mm over its half, so the top and the bottom are both 1.75 mm smaller each way: 38.25 × 23.25 mm. At the parting line the block is still 40 × 25 mm.],
+  [Read the `5° up, 2° down` line. The top half is the same as before. The bottom half leans by only 10 × tan 2° = 0.35 mm a side, so the bottom is 39.30 × 24.30 mm.],
+  [Read the `5° up, 5° down` line. With the same angle on both sides, the result is the same as the first draft.],
+  [Read the errors. Each angle is checked on its own: zero, 90° or more is refused on either side. Nothing reaches the geometry engine, and the block is unchanged.],
+  [#block(breakable: false)[Draw the two drafts:
+  #term-block("target/release/swx-qa render --step draft/draft-parting.step -o parting.png")
+  Open `parting.png`. You should see @fig-draft-parting.]],
+)
+
+#result[A block that is widest at its parting line and narrows toward the top and the bottom, by one angle, and by a different angle on each side.]
+
+// cargo run -p swx-kernel --features occt --example draft_parting -- draft
+// swx-qa render --step draft/draft-parting.step --size 1300x620 -o docs/manual/img/draft-parting.png
+#shot(
+  "img/draft-parting.png",
+  width: 80%,
+  caption: [The 40 × 25 × 20 mm block drafted about a parting plane halfway up, at one scale. Back right: 5° above and below. Front left: 5° above, 2° below, so the lower half is closer to upright. Both are widest at the parting line, where the crease runs round the sides.],
+  alt: "Two blocks side by side. Each has a crease running round its sides halfway up, and the sides lean in above and below the crease. On the front block the lower half leans less than the upper half.",
+) <fig-draft-parting>
+
+#block(breakable: false)[
+=== How the sample is built
+
+The program is `crates/swx-kernel/examples/draft_parting.rs`. It finds the four sides as @sec-draft did, then gives the parting plane as an `Axis`: a point on the plane, and its direction, which points to the front side. `draft_parting` takes one angle; `draft_parting_asymmetric` takes the front angle, then the back angle:
+
+```rust
+let parting = Axis { origin: [0.0, 0.0, 10.0], dir: [0.0, 0.0, 1.0] };
+let both = k.draft_parting(&block, &sides, parting, deg(5.0))?;
+let uneven = k.draft_parting_asymmetric(&block, &sides, parting,
+                                        deg(5.0), deg(2.0))?;
+```
+]
+
+#tip(title: [A face on one side only])[A face that doesn't cross the parting plane is drafted as an ordinary draft would, leaning away from the plane, by the angle of its own side.]
+
+== Tilt each face about its own edge <sec-draft-fixed-edges>
+
+#idx("draft, about fixed edges")
+A part is often built in steps: a base, and a boss standing on it. Each step has sides that need draft, but they start at different heights. With one neutral plane at the bottom, the boss's sides turn about a line below them, at the bottom of the base, so the boss shrinks where it stands on the base as well as at its top. Usually you want each step to keep its footprint.
+
+A draft about #term(key: "fixed edge")[fixed edges] gives each face its own pivot: you list each face with one of its edges. The face turns about that edge, which stays where it is. The edge must be straight and at right angles to the pull direction; a face's bottom edge usually is. The angle and the pull direction work as in @sec-draft: a positive angle makes the part smaller along the pull direction.
+
+#task-intro(
+  goal: [Tilt every side of a stepped part by 5°, each about its own bottom edge, and compare it with a draft about one plane.],
+  needs: [Saulitwerx built with OpenCascade, and `swx-qa` built with it too (@ch-install).],
+  time: [5 minutes.],
+)
+
+#steps(
+  [#block(breakable: false)[Run the sample program, and tell it to save its file in the `draft` folder:
+  #term-block("cargo run -p swx-kernel --features occt --example draft_fixed_edges -- draft")
+  The part is a 40 × 25 × 10 mm base with a 20 × 15 × 10 mm boss on top. The program prints the size of the base's bottom, of the boss's footprint on the base and of the boss's top, then each side face with its bottom edge, then two drafts, three errors on purpose, and the file it wrote:
+  #term-block(label: "Output", "stepped       base 40.00×25.00  footprint 20.00×15.00  top 20.00×15.00\nsides/bottom edges 0/3 1/4 3/13 5/15 6/9 7/10 8/11 9/12\nown edges 5°  base 40.00×25.00  footprint 20.00×15.00  top 18.25×13.25\none plane 5°  base 40.00×25.00  footprint 18.25×13.25  top 16.50×11.50\nface twice -> error: invalid input: face 0 is listed twice\nother edge -> error: invalid input: edge 4 does not bound face 0\nupright edge -> error: invalid input: fixed edge 0 is not perpendicular\n    to the pull direction\n…  (the geometry engine's file reports)\nwrote draft/draft-own-edges.step")
+  One long error line is wrapped here to fit the page.]],
+  [Read the second line. There are eight sides, four on the base and four on the boss. Each is shown as `face/edge`: face 0 turns about edge 3, and so on.],
+  [Read the `own edges 5°` line. The base's bottom and the boss's footprint keep their sizes. Only the boss's top shrinks, by 10 × tan 5° = 0.875 mm a side: 18.25 × 13.25 mm.],
+  [Read the `one plane 5°` line. The same sides, drafted about one neutral plane at the bottom. The boss's sides now turn about a line 10 mm below them, so its footprint shrinks by 0.875 mm a side, and its top by twice that.],
+  [Read the errors. A face can be listed only once, its edge must be one of its own, and the edge must lie across the pull direction, not along it. Each is caught before the geometry engine is called, and the part is unchanged.],
+  [#block(breakable: false)[Draw the part before and after:
+  #term-block("target/release/swx-qa render --step draft/draft-own-edges.step -o own-edges.png")
+  Open `own-edges.png`. You should see @fig-draft-own-edges.]],
+)
+
+#result[A stepped part whose base and boss each lean in from where they stand, so the boss keeps its footprint.]
+
+// cargo run -p swx-kernel --features occt --example draft_fixed_edges -- draft
+// swx-qa render --step draft/draft-own-edges.step --size 1300x620 -o docs/manual/img/draft-own-edges.png
+#shot(
+  "img/draft-own-edges.png",
+  width: 80%,
+  caption: [A base with a boss on top, at one scale. Back right: as built. Front left: every side drafted 5°, each about its own bottom edge, so the base and the boss each lean in from where they stand.],
+  alt: "Two stepped blocks side by side. The back one has upright sides. The front one has the sides of both its base and its boss leaning inward toward the top.",
+) <fig-draft-own-edges>
+
+#block(breakable: false)[
+=== How the sample is built
+
+The program is `crates/swx-kernel/examples/draft_fixed_edges.rs`. For each side face, it asks for the face's edges with `adjacent` (@sec-topology) and keeps the lowest one, found with `edge_midpoint`. Then it hands the pairs to `draft_fixed_edges` with the pull direction and the angle:
+
+```rust
+let pairs = sides_with_bottom_edges(&k, &part)?; // Vec<(face, edge)>
+let own_edges = k.draft_fixed_edges(&part, &pairs, [0.0, 0.0, 1.0], five)?;
+```
+]
+
+#tip(title: [Pivot at the top])[Pick a face's top edge instead, and the face keeps its size at the top and grows toward the bottom. That suits a part hanging from a parting line at its top.]
+
 == Common mistakes <sec-draft-mistakes>
 
 #set par(justify: false)
 
 - *A face parallel to the neutral plane.* A top or a bottom can't be drafted: `kernel failure: draft failed`. Draft the faces that run along the pull direction.
-- *An angle of zero, 90° or more, or in degrees.* `invalid input: draft angle must be finite, non-zero and below π/2 in size, got 0`.
+- *An angle of zero, 90° or more, or in degrees.* `invalid input: draft angle must be finite, non-zero and below π/2 in size, got 0`. A parting draft checks each side's angle: to draft one side only, use an ordinary draft (@sec-draft).
 - *No faces.* `invalid input: the face list is empty`.
 - *An edge or a vertex in the list, or a face number from another solid.* `invalid input: expected a face, got edge 0`, or `face index 6 is out of range: the shape has 6 faces`. Find the faces in the solid you are drafting.
 - *No pull direction.* `invalid input: draft pull direction must be finite and non-zero, got [0.0, 0.0, 0.0]`.
 - *The wrong sign.* If the part grows where it should shrink, the pull direction points the wrong way, or the angle's sign is wrong. Flip one of them.
+- *A face listed twice, or an edge from another face.* `invalid input: face 0 is listed twice`, or `edge 4 does not bound face 0`. Give each face one of its own edges, from `adjacent` (@sec-topology).
+- *A fixed edge along the pull direction, or curved.* `fixed edge 0 is not perpendicular to the pull direction`, or `fixed edge 0 is not straight`. Pick a straight edge across the pull direction.

@@ -9,7 +9,7 @@ Many parts are hollow: a box for electronics, a tray, a cup, a cover. Making the
 
 A #term[shell] hollows a solid in one step. It leaves walls of one thickness all round and takes away everything inside. The faces you choose to remove become the openings; they are the #term(key: "open face")[open faces]. A box with its top as the open face becomes a tray. Open the top and the bottom, and it becomes a frame. Open the top of a cylinder, and it becomes a cup (@fig-shells).
 
-Usually the walls grow _inward_ from the faces of the solid. The outside of the part stays where it was, at the size you drew, and only the inside changes. That is what most designs need: the outside fits a space, and the walls are as thick as the material requires. When it's the inside that must fit, the walls can grow _outward_ instead (@sec-shell-outward), or sit astride the faces, half in and half out (@sec-shell-centered). And a wall that must be stronger than the rest, such as a floor or an end that takes screws, can have its own thickness (@sec-shell-varying).
+Usually the walls grow _inward_ from the faces of the solid. The outside of the part stays where it was, at the size you drew, and only the inside changes. That is what most designs need: the outside fits a space, and the walls are as thick as the material requires. When it's the inside that must fit, the walls can grow _outward_ instead (@sec-shell-outward), or sit astride the faces, half in and half out (@sec-shell-centered). And a wall that must be stronger than the rest, such as a floor or an end that takes screws, can have its own thickness (@sec-shell-varying). A part can even be hollow with no opening at all, like a float (@sec-shell-closed).
 
 #image-row(
   (
@@ -24,7 +24,7 @@ Usually the walls grow _inward_ from the faces of the solid. The outside of the 
   caption: [Shells with 2 mm walls. The tray and the frame are made from the same block, opened at one face and at two. The cup is a cylinder opened at its top. Each part keeps its outside size. Each picture is scaled to fill its frame.],
 ) <fig-shells>
 
-*In Saulitwerx today:* the geometry engine can shell a solid inward, outward or centered on its faces, open at one or more faces. Inward walls can have different thicknesses on the faces you choose; outward and centered walls have one thickness. You give the faces by their numbers in the solid (@sec-topology), so your program finds them first. A shell must have at least one opening, and it isn't recorded in a part's history yet.
+*In Saulitwerx today:* the geometry engine can shell a solid inward, outward or centered on its faces, open at one or more faces. Inward walls can have different thicknesses on the faces you choose; outward and centered walls have one thickness. You give the faces by their numbers in the solid (@sec-topology), so your program finds them first. A part can also be sealed, hollow inside with no opening, with walls of one thickness grown inward. A shell isn't recorded in a part's history yet.
 
 == Shell a solid <sec-shell>
 
@@ -228,12 +228,64 @@ let thick_both = k.shell_varying(&block, &[top], 2.0,
 
 #tip(title: [Only inward, for now])[Walls of different thicknesses grow inward. A centered or outward shell has one thickness for every wall.]
 
+== Seal a hollow inside a part <sec-shell-closed>
+
+#idx("shell, closed")
+Some parts are hollow but sealed: a float, a tank, a buoy, a cast part with a cavity to save metal. There is no opening to choose. A #term[closed shell] hollows a solid with walls of one thickness on every face, grown inward, and leaves a sealed space inside. The outside keeps the size you drew. From outside it looks just like the solid; only its weight and volume tell you, or a cut through it.
+
+`shell_closed` takes the solid and the wall thickness. There is no list of faces, because no face is removed.
+
+#task-intro(
+  goal: [Seal a 2 mm-walled hollow inside a block and inside a ball, then cut them open to see it.],
+  needs: [Saulitwerx built with OpenCascade, and `swx-qa` built with it too (@ch-install).],
+  time: [3 minutes.],
+)
+
+#steps(
+  [#block(breakable: false)[Run the sample program, and tell it to save its file in the `shells` folder:
+  #term-block("cargo run -p swx-kernel --features occt --example shell_closed -- shells")
+  It prints a block and a ball 30 mm across, each before and after sealing, then two errors on purpose, then the file it wrote:
+  #term-block(label: "Output", "block           outside 40 × 25 × 10 mm, 10000.00 mm³, 6 face(s)\nblock, sealed   outside 40 × 25 × 10 mm,  5464.00 mm³, 12 face(s)\nball            outside 30 × 30 × 30 mm, 14137.17 mm³, 1 face(s)\nball, sealed    outside 30 × 30 × 30 mm,  4934.39 mm³, 2 face(s)\nwall 0 -> error: invalid input: shell thickness must be finite and > 0, got 0\nwall 5 -> error: kernel failure: shell_closed failed\n…  (the geometry engine's file reports)\nwrote shells/shell-closed-cut.step")]],
+  [Read the two `block` lines. The outside is the same. The hollow inside is 2 mm in from every face: 36 × 21 × 6 mm, which is 4536 mm³. So the sealed block is 10000 − 4536 = 5464 mm³. It has 12 faces: the 6 outside and the 6 of the hollow.],
+  [Read the two `ball` lines. The hollow is a ball 26 mm across, so the wall is all that is left: 4934.39 mm³, about a third of the solid ball.],
+  [Read the errors. A wall of zero is refused before the geometry engine is called. A 5 mm wall in a block 10 mm tall leaves no room inside, so the engine fails. Either way the block is unchanged.],
+  [#block(breakable: false)[Draw the two, cut open along their middle:
+  #term-block("target/release/swx-qa render --step shells/shell-closed-cut.step -o closed.png")
+  Open `closed.png`. You should see @fig-shell-closed.]],
+)
+
+#result[A block and a ball that look solid from outside, each with a sealed hollow and 2 mm walls all round.]
+
+// cargo run -p swx-kernel --features occt --example shell_closed -- shells
+// swx-qa render --step shells/shell-closed-cut.step --size 1300x620 -o docs/manual/img/shell-closed-cut.png
+#shot(
+  "img/shell-closed-cut.png",
+  width: 80%,
+  caption: [A ball 30 mm across and a 40 × 25 × 10 mm block, each sealed with 2 mm walls, then cut in half by the sample so the hollow shows. Uncut, each looks like a plain solid.],
+  alt: "Half of a hollow ball and half of a hollow block, cut through their middles. The cut faces show a thin wall of even thickness all round an empty inside.",
+) <fig-shell-closed>
+
+#block(breakable: false)[
+=== How the sample is built
+
+The program is `crates/swx-kernel/examples/shell_closed.rs`. Sealing takes one call each:
+
+```rust
+let sealed_block = k.shell_closed(&block, 2.0)?;
+let sealed_ball = k.shell_closed(&ball, 2.0)?;
+```
+
+For the picture only, it joins the two and cuts away the half beyond their middle with a box (@ch-solids).
+]
+
+#tip(title: [Cut to check])[A sealed hollow can't be seen from outside. Compare the volume before and after, or cut a copy open with a box, as the sample does.]
+
 == Common mistakes <sec-shell-mistakes>
 
 #set par(justify: false)
 
 - *A wall too thick for the part.* The walls from opposite sides must not meet: `kernel failure: shell failed`. Keep the thickness under half the part's narrowest width.
-- *No open face.* `invalid input: the face list is empty`. Give at least one face to open. A part hollow inside with no opening can't be made yet.
+- *No open face.* `invalid input: the face list is empty`. Give at least one face to open. For a part hollow inside with no opening, use `shell_closed` (@sec-shell-closed).
 - *An edge or a vertex in the list.* Only faces can be opened: `invalid input: expected a face, got edge 0`. Ask for faces with `TopoKind::Face`, or turn an edge into its faces with `adjacent` (@sec-topology).
 - *A face number from another solid.* `invalid input: face index 6 is out of range: the shape has 6 faces`, or worse, the wrong face opened. Find the faces in the solid you are shelling.
 - *A thickness of zero or less.* `invalid input: shell thickness must be finite and > 0, got 0`.
@@ -242,3 +294,5 @@ let thick_both = k.shell_varying(&block, &[top], 2.0,
 - *A face given two thicknesses.* `invalid input: face 1 is given a thickness twice`. List each face once in the thickness list. (In the open-face list, a face listed twice still counts once.)
 - *A face thickness of zero or less.* `invalid input: face thickness must be finite and > 0, got 0`.
 - *One wall too thick.* A thick wall must still leave room inside: the block's 40 mm length can't take a 39 mm end wall and a 2 mm wall facing it. You get `kernel failure: shell_varying failed`, and the block is unchanged.
+- *A closed shell given something that isn't a solid.* `invalid input: a closed shell needs a solid; the shape has none`. Seal a solid, such as one from `make_box` or an extrude.
+- *A closed shell too thick.* The walls from opposite faces meet: `kernel failure: shell_closed failed`. Keep the wall under half the part's narrowest width.
