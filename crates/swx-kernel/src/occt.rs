@@ -505,6 +505,18 @@ impl Kernel for OcctKernel {
             .ok_or_else(|| backend("shell_varying"))
     }
 
+    fn shell_closed(&self, s: &OcctShape, thickness: f64) -> Result<OcctShape, KernelError> {
+        validate_size("shell thickness", thickness)?;
+        if self.body_count(s)? == 0 {
+            return Err(KernelError::InvalidInput(
+                "a closed shell needs a solid; the shape has none".to_string(),
+            ));
+        }
+        ffi::shell_closed(&s.0, thickness)
+            .map(OcctShape)
+            .ok_or_else(|| backend("shell_closed"))
+    }
+
     fn draft(
         &self,
         s: &OcctShape,
@@ -3727,6 +3739,55 @@ mod tests {
             1.0,
             &[(left, 3.0), (left, 2.0)]
         )));
+    }
+
+    #[test]
+    fn shell_closed_box() {
+        let b = box_10x20x30();
+        let hollow = K.shell_closed(&b, 2.0).unwrap();
+        assert_eq!(K.body_count(&hollow).unwrap(), 1);
+        // Cavity [2,8]×[2,18]×[2,28].
+        assert_close(K.volume(&hollow).unwrap(), 6000.0 - 6.0 * 16.0 * 26.0);
+        assert_close(
+            K.surface_area(&hollow).unwrap(),
+            2200.0 + 2.0 * (6.0 * 16.0 + 6.0 * 26.0 + 16.0 * 26.0),
+        );
+        assert_box_close(
+            K.bounding_box(&hollow).unwrap(),
+            [0.0, 0.0, 0.0],
+            [10.0, 20.0, 30.0],
+        );
+        assert_eq!(K.face_count(&hollow).unwrap(), 12);
+        let inner_left = planar_face(&hollow, 0, 2.0);
+        assert_face_box(&hollow, inner_left, [2.0, 2.0, 2.0], [2.0, 18.0, 28.0]);
+        // The input solid is unchanged.
+        assert_close(K.volume(&b).unwrap(), 6000.0);
+        assert_eq!(K.face_count(&b).unwrap(), 6);
+    }
+
+    #[test]
+    fn shell_closed_cylinder() {
+        let c = K.make_cylinder([0.0, 0.0, 0.0], 10.0, 30.0).unwrap();
+        let hollow = K.shell_closed(&c, 2.0).unwrap();
+        assert_eq!(K.body_count(&hollow).unwrap(), 1);
+        assert_close(K.volume(&hollow).unwrap(), 1336.0 * PI);
+        assert_eq!(K.face_count(&hollow).unwrap(), 6);
+    }
+
+    #[test]
+    fn shell_closed_rejects_bad_inputs() {
+        let b = box_10x20x30();
+        let invalid =
+            |r: Result<OcctShape, KernelError>| matches!(r, Err(KernelError::InvalidInput(_)));
+        for bad in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+            assert!(invalid(K.shell_closed(&b, bad)), "thickness {bad}");
+        }
+        let face = K.make_face(&Workplane::XY, &rect(10.0, 20.0), &[]).unwrap();
+        assert!(invalid(K.shell_closed(&face, 1.0)));
+        // Half the box's 10 mm width: an error, not a panic.
+        assert!(K.shell_closed(&b, 5.0).is_err());
+        assert_close(K.volume(&b).unwrap(), 6000.0);
+        assert!(K.shell_closed(&b, 2.0).is_ok());
     }
 
     /// Neutral plane z = 0, pull +Z.
