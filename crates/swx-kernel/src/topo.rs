@@ -221,6 +221,26 @@ pub(crate) fn validate_faces(faces: &[SubShape], count: usize) -> Result<Vec<usi
     validate_list(faces, TopoKind::Face, count)
 }
 
+/// Checks the two face sets of a face fillet
+/// ([`Kernel::fillet_faces`](crate::Kernel::fillet_faces)): each set as in
+/// [`validate_faces`], and no face in both sets. Returns both index lists
+/// sorted, with duplicates removed.
+#[cfg_attr(not(feature = "occt"), allow(dead_code))]
+pub(crate) fn validate_face_sets(
+    set1: &[SubShape],
+    set2: &[SubShape],
+    count: usize,
+) -> Result<(Vec<usize>, Vec<usize>), KernelError> {
+    let a = validate_faces(set1, count)?;
+    let b = validate_faces(set2, count)?;
+    if let Some(f) = a.iter().find(|f| b.binary_search(f).is_ok()) {
+        return Err(KernelError::InvalidInput(format!(
+            "face {f} is in both face sets"
+        )));
+    }
+    Ok((a, b))
+}
+
 fn validate_list(
     items: &[SubShape],
     kind: TopoKind,
@@ -423,6 +443,30 @@ mod tests {
             index: 0,
         };
         assert!(invalid(validate_faces(&[f(0), edge], 6)));
+    }
+
+    #[test]
+    fn face_sets_are_checked_and_must_not_overlap() {
+        let f = |index| SubShape {
+            kind: TopoKind::Face,
+            index,
+        };
+        assert_eq!(
+            validate_face_sets(&[f(5), f(5)], &[f(2), f(0)], 6).unwrap(),
+            (vec![5], vec![0, 2])
+        );
+        let invalid = |r: Result<(Vec<usize>, Vec<usize>), KernelError>| {
+            matches!(r, Err(KernelError::InvalidInput(_)))
+        };
+        assert!(invalid(validate_face_sets(&[], &[f(0)], 6)));
+        assert!(invalid(validate_face_sets(&[f(0)], &[], 6)));
+        assert!(invalid(validate_face_sets(&[f(6)], &[f(0)], 6)));
+        assert!(invalid(validate_face_sets(&[f(1), f(3)], &[f(3)], 6)));
+        let edge = SubShape {
+            kind: TopoKind::Edge,
+            index: 0,
+        };
+        assert!(invalid(validate_face_sets(&[f(1)], &[edge], 6)));
     }
 
     #[test]

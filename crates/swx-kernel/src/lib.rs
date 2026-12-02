@@ -249,6 +249,23 @@ pub trait Kernel {
         edges: &[SubShape],
         radius: f64,
     ) -> Result<Self::Shape, KernelError>;
+    /// Face fillet: rounds every edge of `s` shared by a face of `set1` and
+    /// a face of `set2` with a constant-radius fillet of `radius`, exactly as
+    /// [`Kernel::fillet`] on those edges, and changes nothing else.
+    ///
+    /// Duplicate faces count once. It is [`KernelError::InvalidInput`],
+    /// checked before the backend, when `radius` is not finite or ≤ 0, when
+    /// a set is empty, when an entry is not a face or its index is out of
+    /// range, or when a face is in both sets. Sets that share no edge are
+    /// also `InvalidInput`. A radius the backend can't build is an error,
+    /// and `s` is unchanged either way.
+    fn fillet_faces(
+        &self,
+        s: &Self::Shape,
+        set1: &[SubShape],
+        set2: &[SubShape],
+        radius: f64,
+    ) -> Result<Self::Shape, KernelError>;
     /// Rounds one `edge` of `s` with a variable-radius fillet: the radius is
     /// `r_start` at `start`, a vertex of `edge`, and `r_end` at the edge's
     /// other vertex. Between the two ends the radius follows a linear
