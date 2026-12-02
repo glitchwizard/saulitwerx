@@ -249,6 +249,36 @@ pub trait Kernel {
         edges: &[SubShape],
         radius: f64,
     ) -> Result<Self::Shape, KernelError>;
+    /// Full-round fillet: replaces the face `center` of `s` with a round
+    /// tangent to `side1`, `center` and `side2`, as on the top of a rib.
+    ///
+    /// This covers planar `side1` and `side2` that are parallel, face away
+    /// from each other at distance `w`, and a planar `center` face
+    /// perpendicular to both that shares an edge with each. The round is
+    /// then a half cylinder of radius `r = w / 2` whose axis runs along
+    /// `center`, `r` inside both sides and `r` below `center`. Everything of
+    /// `s` above the axis level within the length of `center` and between
+    /// the sides is cut away outside that half cylinder, so the side and end
+    /// faces are trimmed to meet it and the rest of `s` is unchanged, except
+    /// that faces of the result lying on one surface are merged into one
+    /// (the round touches the old center plane along a line, which would
+    /// otherwise split it). `s` itself is unchanged.
+    ///
+    /// It is [`KernelError::InvalidInput`], checked before the backend, when
+    /// an entry is not a face or its index is out of range, and when the
+    /// same face is given twice. Side faces that are not parallel planes
+    /// facing away from each other, a center face that is not planar, not
+    /// perpendicular to the sides or does not share an edge with both
+    /// sides, and sides that reach less than `r` below `center` (the body is
+    /// too short for the round) are also `InvalidInput`. A cut the backend
+    /// can't build is an error.
+    fn fillet_full_round(
+        &self,
+        s: &Self::Shape,
+        side1: SubShape,
+        center: SubShape,
+        side2: SubShape,
+    ) -> Result<Self::Shape, KernelError>;
     /// Rounds one `edge` of `s` with a variable-radius fillet: the radius is
     /// `r_start` at `start`, a vertex of `edge`, and `r_end` at the edge's
     /// other vertex. Between the two ends the radius follows a linear

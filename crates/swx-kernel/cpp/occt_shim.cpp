@@ -1353,6 +1353,33 @@ int swx_occt_shell_both(const SwxShape* s, const size_t* faces, size_t n, double
     }
 }
 
+// Cuts `b` from `a` (BRepAlgoAPI_Cut), then merges faces and edges that lie
+// on the same surface or curve with ShapeUpgrade_UnifySameDomain (OCCT
+// reference documentation), e.g. a cylindrical face split where it touches
+// another face tangentially. Fails if OCCT can't build the cut or the result
+// is not a valid shape. `a` and `b` are never modified.
+int swx_occt_cut_unify(const SwxShape* a, const SwxShape* b, SwxShape** out) noexcept {
+    if (a == nullptr || b == nullptr || out == nullptr) {
+        return -1;
+    }
+    try {
+        BRepAlgoAPI_Cut cut(a->shape, b->shape);
+        if (!cut.IsDone() || cut.HasErrors()) {
+            return -1;
+        }
+        ShapeUpgrade_UnifySameDomain unify(cut.Shape(), Standard_True, Standard_True,
+                                           Standard_True);
+        unify.Build();
+        const TopoDS_Shape result = unify.Shape();
+        if (result.IsNull() || !BRepCheck_Analyzer(result).IsValid()) {
+            return -1;
+        }
+        return emit(result, out);
+    } catch (...) {
+        return -1;
+    }
+}
+
 // Like swx_occt_shell, but the `n_faces` faces at the 0-based
 // TopExp::MapShapes indices in `faces` are offset inward by their own
 // `thicknesses[i]` instead of `thickness` (OCCT reference documentation,

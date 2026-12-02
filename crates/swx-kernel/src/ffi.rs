@@ -225,6 +225,8 @@ extern "C" {
         thickness: c_double,
         out: *mut *mut RawShape,
     ) -> c_int;
+    fn swx_occt_cut_unify(a: *const RawShape, b: *const RawShape, out: *mut *mut RawShape)
+        -> c_int;
     #[allow(clippy::too_many_arguments)]
     fn swx_occt_draft(
         s: *const RawShape,
@@ -922,6 +924,17 @@ pub(crate) fn shell_closed(s: &ShapeHandle, thickness: f64) -> Option<ShapeHandl
     // `raw` is a valid out-pointer that receives a new, independently owned
     // handle.
     let status = unsafe { swx_occt_shell_closed(s.0.as_ptr(), thickness, &mut raw) };
+    take(status, raw)
+}
+
+/// `a` minus `b`, with faces and edges on the same surface or curve merged.
+/// `None` on any failure, including a result the shim finds invalid.
+pub(crate) fn cut_unify(a: &ShapeHandle, b: &ShapeHandle) -> Option<ShapeHandle> {
+    let mut raw = ptr::null_mut();
+    // SAFETY: `a` and `b` are live handles read-only for the call and not
+    // retained; `raw` is a valid out-pointer that receives a new,
+    // independently owned handle.
+    let status = unsafe { swx_occt_cut_unify(a.0.as_ptr(), b.0.as_ptr(), &mut raw) };
     take(status, raw)
 }
 

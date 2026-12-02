@@ -67,6 +67,18 @@ fn face_sub(index: usize) -> SubShape {
     }
 }
 
+fn dot3(a: Point3, b: Point3) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+fn sub3(a: Point3, b: Point3) -> Point3 {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+
+fn add3(a: Point3, b: Point3) -> Point3 {
+    [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
+}
+
 impl OcctKernel {
     /// The input checks of [`Kernel::combine`], before the backend: at
     /// least one tool, and a solid body in the target and every tool.
@@ -382,6 +394,117 @@ impl Kernel for OcctKernel {
         ffi::fillet_chamfer(EdgeOp::Fillet, &s.0, &indices, radius)
             .map(OcctShape)
             .ok_or_else(|| backend("fillet"))
+    }
+
+    fn fillet_full_round(
+        &self,
+        s: &OcctShape,
+        side1: SubShape,
+        center: SubShape,
+        side2: SubShape,
+    ) -> Result<OcctShape, KernelError> {
+        const TOL: f64 = 1e-9;
+        let invalid = |m: String| Err(KernelError::InvalidInput(m));
+        let count = self.sub_shape_count(s, TopoKind::Face)?;
+        for f in [side1, center, side2] {
+            if f.kind != TopoKind::Face {
+                return invalid(format!(
+                    "a full-round fillet needs three faces, got {:?} {}",
+                    f.kind, f.index
+                ));
+            }
+            validate_index(f, count)?;
+        }
+        for (a, b) in [(side1, center), (side1, side2), (center, side2)] {
+            if a == b {
+                return invalid(format!("face {} is given twice", a.index));
+            }
+        }
+        let (p1, n1) = self.face_plane(s, side1)?;
+        let (p2, n2) = self.face_plane(s, side2)?;
+        let (pc, c) = self.face_plane(s, center)?;
+        let w = dot3(sub3(p1, p2), n1);
+        if (dot3(n1, n2) + 1.0).abs() > TOL || w <= TOL {
+            return invalid(
+                "the side faces are not parallel planes facing away from each other".into(),
+            );
+        }
+        if dot3(c, n1).abs() > TOL {
+            return invalid("the center face is not perpendicular to the side faces".into());
+        }
+        let center_edges = self.adjacent(s, center, TopoKind::Edge)?;
+        for side in [side1, side2] {
+            let edges = self.adjacent(s, side, TopoKind::Edge)?;
+            if !edges.iter().any(|e| center_edges.contains(e)) {
+                return invalid(format!(
+                    "the center face does not share an edge with face {}",
+                    side.index
+                ));
+            }
+        }
+        // Extent of a face's vertices along `dir`.
+        let span = |face: SubShape, dir: Point3| -> Result<(f64, f64), KernelError> {
+            let mut range = (f64::INFINITY, f64::NEG_INFINITY);
+            for v in self.adjacent(s, face, TopoKind::Vertex)? {
+                let t = dot3(self.vertex_point(s, v)?, dir);
+                range = (range.0.min(t), range.1.max(t));
+            }
+            Ok(range)
+        };
+        let r = w / 2.0;
+        let top = dot3(pc, c);
+        for side in [side1, side2] {
+            if top - span(side, c)?.0 < r - TOL {
+                return invalid(format!(
+                    "the body is too short for a full round of radius {r}: face {} reaches less than {r} below the center face",
+                    side.index
+                ));
+            }
+        }
+        // (n1, c, d) is orthonormal. The tool is the region above the round's
+        // axis level, between and a margin `m` beyond the sides, minus the
+        // half disc of radius r on the axis, extruded along d over the
+        // center face's length plus `m` at each end. On the workplane,
+        // u = −n1 (from side 1 toward side 2) and v = d × u = c.
+        let d = cross(c, n1);
+        let (t0, t1) = span(center, d)?;
+        let m = r / 2.0;
+        let along = |k: f64, v: Point3| [k * v[0], k * v[1], k * v[2]];
+        let axis = add3(
+            add3(along(dot3(p1, n1) - r, n1), along(top - r, c)),
+            along(t0 - m, d),
+        );
+        let plane = Workplane {
+            origin: axis,
+            x_dir: along(-1.0, n1),
+            normal: d,
+        };
+        let (a, b) = (r, r + m);
+        let line = |start, end| Segment2::Line { start, end };
+        let outer = ProfileLoop {
+            segments: vec![
+                line([a, 0.0], [b, 0.0]),
+                line([b, 0.0], [b, b]),
+                line([b, b], [-b, b]),
+                line([-b, b], [-b, 0.0]),
+                line([-b, 0.0], [-a, 0.0]),
+                Segment2::Arc {
+                    center: [0.0, 0.0],
+                    radius: a,
+                    start_angle: 0.0,
+                    end_angle: std::f64::consts::PI,
+                },
+            ],
+        };
+        let tool = self
+            .make_face(&plane, &outer, &[])
+            .and_then(|f| self.extrude(&f, Extent::Distance(t1 - t0 + 2.0 * m)))
+            .map_err(|_| backend("full-round fillet"))?;
+        // The round touches the old center plane along a line, where the cut
+        // splits it; `cut_unify` merges the pieces back into one face.
+        ffi::cut_unify(&s.0, &tool.0)
+            .map(OcctShape)
+            .ok_or_else(|| backend("full-round fillet"))
     }
 
     fn fillet_variable(
@@ -2669,6 +2792,87 @@ mod tests {
         }
         assert!(invalid(K.fillet(&b, &[edge(12)], 2.0)));
         assert!(invalid(K.chamfer(&b, &[edge(0), edge(99)], 2.0)));
+    }
+
+    /// Full round of the top of the rib [0,w]×[0,len]×[0,h] between x = 0
+    /// and x = w.
+    fn full_round_rib(w: f64, len: f64, h: f64) -> (OcctShape, OcctShape) {
+        let rib = K.make_box([0.0; 3], [w, len, h]).unwrap();
+        let (x0, top, xw) = (
+            planar_face(&rib, 0, 0.0),
+            planar_face(&rib, 2, h),
+            planar_face(&rib, 0, w),
+        );
+        let r = K.fillet_full_round(&rib, x0, top, xw).unwrap();
+        (rib, r)
+    }
+
+    #[test]
+    fn fillet_full_round_rib_4_wide() {
+        let (rib, r) = full_round_rib(4.0, 20.0, 10.0);
+        assert_eq!(K.body_count(&r).unwrap(), 1);
+        assert_rel(K.volume(&r).unwrap(), 640.0 + 40.0 * PI, 1e-6);
+        assert_rel(K.surface_area(&r).unwrap(), 464.0 + 44.0 * PI, 1e-6);
+        assert_bbox(&r, [0.0; 3], [4.0, 20.0, 10.0]);
+        assert_eq!(K.face_count(&r).unwrap(), 6);
+        let rounds: Vec<_> = (0..6)
+            .filter_map(|i| K.circle_of(&r, sub(TopoKind::Face, i)).ok())
+            .collect();
+        assert_eq!(rounds.len(), 1);
+        let c = rounds[0];
+        assert!((c.radius - 2.0).abs() < 1e-6, "radius {}", c.radius);
+        assert!((c.axis[1].abs() - 1.0).abs() < 1e-6, "axis {:?}", c.axis);
+        assert!((c.center[0] - 2.0).abs() < 1e-6, "center {:?}", c.center);
+        assert!((c.center[2] - 8.0).abs() < 1e-6, "center {:?}", c.center);
+        // The input is unchanged.
+        assert_close(K.volume(&rib).unwrap(), 800.0);
+        assert_eq!(K.face_count(&rib).unwrap(), 6);
+    }
+
+    #[test]
+    fn fillet_full_round_rib_6_wide() {
+        let (_, r) = full_round_rib(6.0, 10.0, 5.0);
+        assert_rel(K.volume(&r).unwrap(), 120.0 + 45.0 * PI, 1e-6);
+        assert_eq!(K.face_count(&r).unwrap(), 6);
+        assert_bbox(&r, [0.0; 3], [6.0, 10.0, 5.0]);
+    }
+
+    #[test]
+    fn fillet_full_round_rejects_bad_inputs_and_keeps_the_input() {
+        let rib = K.make_box([0.0; 3], [4.0, 20.0, 10.0]).unwrap();
+        let (x0, y0, top, x4) = (
+            planar_face(&rib, 0, 0.0),
+            planar_face(&rib, 1, 0.0),
+            planar_face(&rib, 2, 10.0),
+            planar_face(&rib, 0, 4.0),
+        );
+        let invalid =
+            |r: Result<OcctShape, KernelError>| matches!(r, Err(KernelError::InvalidInput(_)));
+        // Not parallel sides.
+        assert!(K.fillet_full_round(&rib, x0, top, y0).is_err());
+        // The same face twice.
+        assert!(invalid(K.fillet_full_round(&rib, x0, top, x0)));
+        assert!(invalid(K.fillet_full_round(&rib, x0, x0, x4)));
+        // An edge or an out-of-range index in place of a face.
+        assert!(invalid(K.fillet_full_round(&rib, x0, edge(0), x4)));
+        assert!(invalid(K.fillet_full_round(
+            &rib,
+            x0,
+            top,
+            sub(TopoKind::Face, 6)
+        )));
+        assert_close(K.volume(&rib).unwrap(), 800.0);
+        // Too short: height 1 below a round of radius 2.
+        let low = K.make_box([0.0; 3], [4.0, 20.0, 1.0]).unwrap();
+        let low_faces = (
+            planar_face(&low, 0, 0.0),
+            planar_face(&low, 2, 1.0),
+            planar_face(&low, 0, 4.0),
+        );
+        assert!(K
+            .fillet_full_round(&low, low_faces.0, low_faces.1, low_faces.2)
+            .is_err());
+        assert_close(K.volume(&low).unwrap(), 80.0);
     }
 
     #[test]
