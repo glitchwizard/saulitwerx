@@ -25,7 +25,7 @@ Both work on edges of a solid you already have. You pick the edges, give one siz
   caption: [One block, three ways to soften its edges. The fillet and the chamfer take the same four upright corner edges and the same size, 5 mm. The last picture rounds every edge at once. Each picture is scaled to fill its frame.],
 ) <fig-edges>
 
-*In Saulitwerx today:* the geometry engine can fillet edges with one radius, and chamfer them with one distance, the same on both faces. A fillet of one edge can also change its radius from one end to the other (@sec-fillet-variable), and a chamfer can take two different distances, or a distance and an angle (@sec-chamfer-sizes). You give the edges, and for an uneven chamfer the face to measure from, by their numbers in the solid (@sec-topology), so your program finds them first. A fillet or a chamfer isn't recorded in a part's history yet.
+*In Saulitwerx today:* the geometry engine can fillet edges with one radius, and chamfer them with one distance, the same on both faces. A fillet of one edge can also change its radius from one end to the other (@sec-fillet-variable). You can also round where two sets of faces meet (@sec-fillet-faces), or round the top of a rib right across (@sec-fillet-full-round). A chamfer can take two different distances, or a distance and an angle (@sec-chamfer-sizes). You give the edges or faces, and for an uneven chamfer the face to measure from, by their numbers in the solid (@sec-topology), so your program finds them first. A fillet or a chamfer isn't recorded in a part's history yet.
 
 == Fillet and chamfer edges <sec-fillet>
 
@@ -221,6 +221,116 @@ The program is `crates/swx-kernel/examples/fillet_variable.rs`. It does two thin
 
 #caution(title: [Edges that flow on])[If the edge runs smoothly into the next one, as the edges round a filleted corner do, the geometry engine would have to round the whole smooth chain, so it refuses. Use a variable fillet on edges with a sharp corner at each end.]
 
+== Round where two sets of faces meet <sec-fillet-faces>
+
+#idx("fillet")#idx("face fillet")
+So far you have picked the edges to round. Often it is easier to say which _faces_ should be blended: "round where the top meets the sides". A #term[face fillet] does exactly that. You give two sets of faces and one radius, and every edge where a face of the first set meets a face of the second is rounded, as a plain fillet would round it (@fig-fillet-faces). Edges between faces of the same set, and every other edge, stay sharp.
+
+Faces are easier to find than edges: a flat face is the only one in its plane, while each of its edges has to be found by both of its ends. And the set says what you mean, so you don't have to list every edge one by one.
+
+#image-row(
+  (
+    // cargo run -p swx-kernel --features occt --example fillet_faces -- edges
+    // swx-qa render --step edges/faces-<name>.step --size 900x700 -o docs/manual/img/faces-<name>.png
+    ("img/faces-one-side.png", "Top and the far end, 3 mm", "The block with only the short edge at the far end of its top rounded"),
+    ("img/faces-all-sides.png", "Top and all four sides, 3 mm", "The block with all four edges round its top rounded, while its four upright corners stay sharp"),
+  ),
+  caption: [Two face fillets of the 40 × 25 × 10 mm block, both 3 mm. On the left, the first set is the top face and the second the end face at x = 0: they share one edge. On the right, the second set holds all four sides, so all four top edges are rounded. The upright corners are edges between two sides, both in the same set, so they stay sharp.],
+) <fig-fillet-faces>
+
+#task-intro(
+  goal: [Round the edges where a block's top meets one side, then all four sides.],
+  needs: [Saulitwerx built with OpenCascade, and `swx-qa` built with it too (@ch-install).],
+  time: [5 minutes.],
+)
+
+#steps(
+  [#block(breakable: false)[Run the sample program, and tell it to save its parts in a folder called `edges`:
+  #term-block("cargo run -p swx-kernel --features occt --example fillet_faces -- edges")
+  It prints the block, its faces, one line for each result, five errors on purpose, then the files it wrote:
+  #term-block(label: "Output", "block                10000.00 mm³   6 faces\ntop face 5, sides [0, 1, 2, 3]\ntop + 1 side, r 3     9951.71 mm³   7 faces\ntop + 4 sides, r 3    9759.27 mm³  10 faces\nrib on plate          6240.00 mm³  12 faces\nrib sides 8 and 10, top 11\nfull round            6188.50 mm³  10 faces\ntop + bottom -> error: invalid input: the two face sets share no edge\nface in both -> error: invalid input: face 5 is in both face sets\nr 15 -> error: kernel failure: fillet failed\nnot parallel -> error: invalid input: the side faces are not parallel\n    planes facing away from each other\nsame face twice -> error: invalid input: face 8 is given twice\n…  (the geometry engine's file reports)\nwrote edges/faces-one-side.step\nwrote edges/faces-all-sides.step\nwrote edges/rib-square.step\nwrote edges/rib-full-round.step")
+  One long error line is wrapped here to fit the page. The `rib` lines, and the last two errors, belong to @sec-fillet-full-round.]],
+  [Read the second line. The top is face 5, and the four sides are faces 0 to 3.],
+  [Read the `top + 1 side` line. The top and the end face at x = 0 share one edge, 25 mm long. Rounding it with 3 mm takes away 48.29 mm³ and adds one curved face, just as `fillet` on that edge would.],
+  [Read the `top + 4 sides` line. Now the top meets every side, so all four top edges are rounded: four new curved faces, 10 faces in all.],
+  [Read the first three errors. The top and the bottom share no edge, so there is nothing to round. A face can't be in both sets. And 15 mm is more than the 10 mm side can hold, so the geometry engine refuses it, and the block is unchanged.],
+  [Draw the block with all four top edges rounded:
+  #term-block("target/release/swx-qa render --step edges/faces-all-sides.step -o faces-all-sides.png")
+  Open `faces-all-sides.png`. You should see the right-hand block of @fig-fillet-faces.],
+)
+
+#result[The edges where two groups of faces meet, rounded with one radius, without listing a single edge.]
+
+#block(breakable: false)[
+=== How the sample is built
+
+The program is `crates/swx-kernel/examples/fillet_faces.rs`. It does two things.
+
+#steps(
+  [*Find the faces.* A flat face of a block is the only face in its plane, so the sample finds each one by its bounding box: the face whose box has no thickness at, say, z = 10 is the top.],
+  [*Round between them.* `fillet_faces` takes the solid, the two sets and the radius:
+  ```rust
+  let all_sides = k.fillet_faces(&block, &[top], &sides, 3.0)?;
+  ```],
+)
+]
+
+#tip(title: [Which set is which])[The two sets play the same part. Swap them and you get the same solid. A face listed twice in one set counts once.]
+
+== Round the top of a rib <sec-fillet-full-round>
+
+#idx("fillet")#idx("full round")#idx("rib")
+A #term[rib] is a thin wall that stands on a part to stiffen it, like the ridges under a plastic lid. Its top is usually rounded right across, side to side, so nothing catches on it and the plastic flows well in the mold. Two fillets on the two top edges would only do that if their radii were exactly half the rib's thickness. A #term[full round] does it for you: you name the two sides and the face between them, and the geometry engine replaces that middle face with a half cylinder that meets both sides smoothly (@fig-fillet-full-round). You don't give a radius. It is always half the distance between the sides.
+
+The faces have to be laid out the way a rib's are:
+
+- the two sides are flat, parallel, and face away from each other, like the two faces of a wall;
+- the middle face is flat, square to both sides, and touches each of them along an edge;
+- the sides reach at least the radius below the middle face, so there is room for the round.
+
+#image-row(
+  (
+    // cargo run -p swx-kernel --features occt --example fillet_faces -- edges
+    // swx-qa render --step edges/rib-<name>.step --size 900x700 -o docs/manual/img/rib-<name>.png
+    ("img/rib-square.png", "Before: flat top", "A flat plate with a thin upright rib running across its middle; the top of the rib is flat with sharp edges"),
+    ("img/rib-full-round.png", "After: full round", "The same plate and rib, with the top of the rib rounded into a half cylinder from one side to the other"),
+  ),
+  caption: [A rib 4 mm thick and 12 mm tall on a 40 × 30 × 4 mm plate, before and after a full round of its top. The round has a radius of 2 mm, half the rib's thickness. The plate and the lower part of the rib don't change.],
+) <fig-fillet-full-round>
+
+#task-intro(
+  goal: [Round the top of a rib that stands on a plate.],
+  needs: [The sample's output from @sec-fillet-faces.],
+  time: [5 minutes.],
+)
+
+#steps(
+  [Look again at the output of `fillet_faces` from @sec-fillet-faces. Find the `rib on plate` line: the plate and the rib together make 6240.00 mm³ and 12 faces.],
+  [Read the next line. The rib's sides are faces 8 and 10, and its top is face 11.],
+  [Read the `full round` line. The round takes away 51.50 mm³: along the 30 mm rib, a 4 × 2 mm strip minus a half circle of radius 2 mm. The flat top is gone, and the ends of the round merge with the rib's end faces below them, so the part has 10 faces.],
+  [Read the last two errors. The plate's bottom isn't parallel to the rib's side, so it can't be the second side. And the same face can't be both sides.],
+  [Draw the rounded rib:
+  #term-block("target/release/swx-qa render --step edges/rib-full-round.step -o rib-full-round.png")
+  Open `rib-full-round.png`. You should see the right-hand part of @fig-fillet-full-round.],
+)
+
+#result[A rib whose top is rounded right across, with a radius set by the rib itself.]
+
+#block(breakable: false)[
+=== How the sample is built
+
+#steps(
+  [*Build the part.* A 40 × 30 × 4 mm plate and a 4 × 30 × 12 mm rib standing on it, joined with `union` (@ch-solids).],
+  [*Find the three faces*, by their planes as before: the rib's sides at x = 18 and x = 22, and its top at z = 16.],
+  [*Round it.* `fillet_full_round` takes the solid, the first side, the middle face and the second side:
+  ```rust
+  let rounded = k.fillet_full_round(&part, rib_left, rib_top, rib_right)?;
+  ```],
+)
+]
+
+#caution(title: [Only the rib changes])[The full round reshapes only the block between the two sides, from the middle of the round up to the top, and only over the length of the top face. A taller wall at the end of the rib, or a block standing next to it, is left as it was.]
+
 == Common mistakes <sec-fillet-mistakes>
 
 #set par(justify: false)
@@ -237,3 +347,9 @@ The program is `crates/swx-kernel/examples/fillet_variable.rs`. It does two thin
 - *A variable fillet's start that isn't on its edge.* `invalid input: vertex 1 is not on edge 11`. Ask `adjacent` for the edge's two vertices and pick one (@sec-fillet-variable).
 - *A face or a vertex where the edge goes.* `invalid input: a variable fillet needs an edge and a vertex, got Face 0 and Vertex 2`. The first is the edge, the second its start vertex.
 - *A variable fillet too large at one end.* The larger radius must fit as a constant fillet would: `kernel failure: fillet failed`.
+- *Face sets that don't meet.* `invalid input: the two face sets share no edge`. A face fillet rounds only edges between a face of one set and a face of the other. Opposite faces, like the top and the bottom, share none (@sec-fillet-faces).
+- *A face in both sets.* `invalid input: face 5 is in both face sets`. Put each face in one set only.
+- *Rib sides that aren't a rib's.* `invalid input: the side faces are not parallel planes facing away from each other`. A full round needs the two sides of a wall, flat and parallel, with the middle face between them (@sec-fillet-full-round).
+- *The same face twice in a full round.* `invalid input: face 8 is given twice`. The two sides and the middle face are three different faces.
+- *A middle face that isn't between the sides.* `invalid input: the center face is not perpendicular to the side faces`, or `the center face does not share an edge with face 10`. The middle face must be flat, square to both sides, and touch each of them along an edge.
+- *A rib too short for its round.* `invalid input: the body is too short for a full round of radius 2: …`. The sides must reach at least half the rib's thickness below the middle face.

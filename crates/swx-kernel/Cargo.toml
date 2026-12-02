@@ -174,3 +174,7 @@ required-features = ["occt"]
 [[example]]
 name = "shell_closed"
 required-features = ["occt"]
+
+[[example]]
+name = "fillet_faces"
+required-features = ["occt"]
