@@ -22,8 +22,8 @@ use crate::profile::{
 };
 use crate::split::prepare_split;
 use crate::topo::{
-    compose_images, validate_adjacent, validate_edges, validate_edges_on_faces, validate_faces,
-    validate_index,
+    compose_images, validate_adjacent, validate_edges, validate_edges_on_faces, validate_face_sets,
+    validate_faces, validate_index,
 };
 use crate::{
     input_file_cstring, path_to_cstring, validate_point, validate_size, Axis, BooleanOp,
@@ -505,6 +505,36 @@ impl Kernel for OcctKernel {
         ffi::cut_unify(&s.0, &tool.0)
             .map(OcctShape)
             .ok_or_else(|| backend("full-round fillet"))
+    }
+
+    fn fillet_faces(
+        &self,
+        s: &OcctShape,
+        set1: &[SubShape],
+        set2: &[SubShape],
+        radius: f64,
+    ) -> Result<OcctShape, KernelError> {
+        validate_size("fillet radius", radius)?;
+        let (a, b) = validate_face_sets(set1, set2, self.sub_shape_count(s, TopoKind::Face)?)?;
+        let mut edges = Vec::new();
+        for f in a {
+            let face = SubShape {
+                kind: TopoKind::Face,
+                index: f,
+            };
+            for edge in self.adjacent(s, face, TopoKind::Edge)? {
+                let faces = self.adjacent(s, edge, TopoKind::Face)?;
+                if faces.iter().any(|g| b.binary_search(&g.index).is_ok()) {
+                    edges.push(edge);
+                }
+            }
+        }
+        if edges.is_empty() {
+            return Err(KernelError::InvalidInput(
+                "the two face sets share no edge".into(),
+            ));
+        }
+        self.fillet(s, &edges, radius)
     }
 
     fn fillet_variable(
@@ -2906,6 +2936,80 @@ mod tests {
             Err(KernelError::InvalidInput(m)) => assert!(m.contains("share an edge"), "{m}"),
             other => panic!("expected InvalidInput, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn fillet_faces_top_and_one_side() {
+        let b = box_10x20x30();
+        let (top, x0) = (planar_face(&b, 2, 30.0), planar_face(&b, 0, 0.0));
+        let r = K.fillet_faces(&b, &[top], &[x0], 2.0).unwrap();
+        assert_eq!(K.body_count(&r).unwrap(), 1);
+        assert_rel(K.volume(&r).unwrap(), 5920.0 + 20.0 * PI, 1e-6);
+        assert_rel(K.surface_area(&r).unwrap(), 2112.0 + 22.0 * PI, 1e-6);
+        assert_bbox(&r, [0.0; 3], [10.0, 20.0, 30.0]);
+        assert_eq!(K.face_count(&r).unwrap(), 7);
+        // The same as `fillet` on the one shared edge.
+        let e = find_by_box(&b, TopoKind::Edge, [0.0, 0.0, 30.0], [0.0, 20.0, 30.0]).unwrap();
+        let by_edge = K.fillet(&b, &[e], 2.0).unwrap();
+        assert_rel(K.volume(&r).unwrap(), K.volume(&by_edge).unwrap(), 1e-9);
+        assert_eq!(K.face_count(&by_edge).unwrap(), 7);
+        // Swapping the sets and listing a face twice change nothing.
+        let swapped = K.fillet_faces(&b, &[x0, x0], &[top], 2.0).unwrap();
+        assert_rel(K.volume(&swapped).unwrap(), K.volume(&r).unwrap(), 1e-9);
+        // The input is unchanged.
+        assert_close(K.volume(&b).unwrap(), 6000.0);
+        assert_eq!(K.face_count(&b).unwrap(), 6);
+    }
+
+    #[test]
+    fn fillet_faces_top_and_two_sides_matches_fillet_on_two_edges() {
+        let b = box_10x20x30();
+        let top = planar_face(&b, 2, 30.0);
+        let sides = [planar_face(&b, 0, 0.0), planar_face(&b, 0, 10.0)];
+        let r = K.fillet_faces(&b, &[top], &sides, 2.0).unwrap();
+        assert_rel(K.volume(&r).unwrap(), 5840.0 + 40.0 * PI, 1e-6);
+        assert_eq!(K.face_count(&r).unwrap(), 8);
+        let edges = [
+            find_by_box(&b, TopoKind::Edge, [0.0, 0.0, 30.0], [0.0, 20.0, 30.0]).unwrap(),
+            find_by_box(&b, TopoKind::Edge, [10.0, 0.0, 30.0], [10.0, 20.0, 30.0]).unwrap(),
+        ];
+        let by_edges = K.fillet(&b, &edges, 2.0).unwrap();
+        assert_rel(K.volume(&r).unwrap(), K.volume(&by_edges).unwrap(), 1e-9);
+        assert_eq!(K.face_count(&r).unwrap(), K.face_count(&by_edges).unwrap());
+    }
+
+    #[test]
+    fn fillet_faces_rejects_bad_inputs_and_keeps_the_input() {
+        let b = box_10x20x30();
+        let (top, bottom, x0) = (
+            planar_face(&b, 2, 30.0),
+            planar_face(&b, 2, 0.0),
+            planar_face(&b, 0, 0.0),
+        );
+        let invalid =
+            |r: Result<OcctShape, KernelError>| matches!(r, Err(KernelError::InvalidInput(_)));
+        for bad in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+            assert!(
+                invalid(K.fillet_faces(&b, &[top], &[x0], bad)),
+                "radius {bad}"
+            );
+        }
+        assert!(invalid(K.fillet_faces(&b, &[top], &[], 2.0)));
+        assert!(invalid(K.fillet_faces(&b, &[], &[x0], 2.0)));
+        assert!(invalid(K.fillet_faces(&b, &[top], &[x0, top], 2.0)));
+        assert!(invalid(K.fillet_faces(&b, &[top], &[edge(0)], 2.0)));
+        assert!(invalid(K.fillet_faces(
+            &b,
+            &[top],
+            &[sub(TopoKind::Face, 6)],
+            2.0
+        )));
+        // Opposite faces share no edge: an error, not a panic.
+        assert!(K.fillet_faces(&b, &[top], &[bottom], 2.0).is_err());
+        // The shared top edge borders faces 10 and 30 wide, so r = 15 can't fit.
+        assert!(K.fillet_faces(&b, &[top], &[x0], 15.0).is_err());
+        assert_close(K.volume(&b).unwrap(), 6000.0);
+        assert_eq!(K.face_count(&b).unwrap(), 6);
     }
 
     #[test]
