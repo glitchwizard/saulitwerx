@@ -2876,6 +2876,39 @@ mod tests {
     }
 
     #[test]
+    fn fillet_full_round_rejects_a_curved_center_and_one_not_between_the_sides() {
+        let invalid =
+            |r: Result<OcctShape, KernelError>| matches!(r, Err(KernelError::InvalidInput(_)));
+        // A cylinder's caps are parallel planes; its curved face is not planar.
+        let cyl = K.make_cylinder([0.0; 3], 2.0, 10.0).unwrap();
+        let (bottom, top) = (planar_face(&cyl, 2, 0.0), planar_face(&cyl, 2, 10.0));
+        let side = (0..3)
+            .map(|i| sub(TopoKind::Face, i))
+            .find(|&f| f != bottom && f != top)
+            .unwrap();
+        assert!(invalid(K.fillet_full_round(&cyl, bottom, side, top)));
+        // A rib [0,4]×[0,20]×[10,15] on a base [0,10]×[0,20]×[0,10]: the
+        // base's top at z = 10 meets the rib's side x = 4 but not x = 0.
+        let base = K.make_box([0.0; 3], [10.0, 20.0, 10.0]).unwrap();
+        let rib = K.make_box([0.0, 0.0, 10.0], [4.0, 20.0, 5.0]).unwrap();
+        let body = K.union(&base, &rib).unwrap();
+        let ledge =
+            find_by_box(&body, TopoKind::Face, [4.0, 0.0, 10.0], [10.0, 20.0, 10.0]).unwrap();
+        let x4 = find_by_box(&body, TopoKind::Face, [4.0, 0.0, 10.0], [4.0, 20.0, 15.0]).unwrap();
+        let x0 = (0..K.face_count(&body).unwrap())
+            .map(|i| sub(TopoKind::Face, i))
+            .find(|&f| {
+                let b = K.sub_shape_bounding_box(&body, f).unwrap();
+                b.min[0].abs() < 1e-6 && b.max[0].abs() < 1e-6 && (b.max[2] - 15.0).abs() < 1e-6
+            })
+            .unwrap();
+        match K.fillet_full_round(&body, x0, ledge, x4) {
+            Err(KernelError::InvalidInput(m)) => assert!(m.contains("share an edge"), "{m}"),
+            other => panic!("expected InvalidInput, got {other:?}"),
+        }
+    }
+
+    #[test]
     fn fillet_radius_too_large_is_an_error_and_keeps_the_input() {
         // A radius-r fillet sets back r along both faces of the edge. The
         // edges of length 20 and 30 each border a face 10 wide, so r = 15
