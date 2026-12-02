@@ -461,48 +461,54 @@ impl Kernel for OcctKernel {
                 ));
             }
         }
-        // (n1, c, d) is orthonormal. The tool is the region above the round's
-        // axis level, between and a margin `m` beyond the sides, minus the
-        // half disc of radius r on the axis, extruded along d over the
-        // center face's length plus `m` at each end. On the workplane,
-        // u = −n1 (from side 1 toward side 2) and v = d × u = c.
+        // (n1, c, d) is orthonormal. On the workplane, u = −n1 (from side 1
+        // toward side 2) and v = d × u = c, with the origin on the round's
+        // axis at the start of the center face. The block between the sides,
+        // from the axis level up to the center face and over the center
+        // face's length, is cut away and the half cylinder of radius r on
+        // the axis is joined in its place, so nothing outside that block
+        // changes.
         let d = cross(c, n1);
         let (t0, t1) = span(center, d)?;
-        let m = r / 2.0;
         let along = |k: f64, v: Point3| [k * v[0], k * v[1], k * v[2]];
         let axis = add3(
             add3(along(dot3(p1, n1) - r, n1), along(top - r, c)),
-            along(t0 - m, d),
+            along(t0, d),
         );
         let plane = Workplane {
             origin: axis,
             x_dir: along(-1.0, n1),
             normal: d,
         };
-        let (a, b) = (r, r + m);
         let line = |start, end| Segment2::Line { start, end };
-        let outer = ProfileLoop {
+        let block = ProfileLoop {
             segments: vec![
-                line([a, 0.0], [b, 0.0]),
-                line([b, 0.0], [b, b]),
-                line([b, b], [-b, b]),
-                line([-b, b], [-b, 0.0]),
-                line([-b, 0.0], [-a, 0.0]),
+                line([r, 0.0], [r, r]),
+                line([r, r], [-r, r]),
+                line([-r, r], [-r, 0.0]),
+                line([-r, 0.0], [r, 0.0]),
+            ],
+        };
+        let half_disc = ProfileLoop {
+            segments: vec![
+                line([-r, 0.0], [r, 0.0]),
                 Segment2::Arc {
                     center: [0.0, 0.0],
-                    radius: a,
+                    radius: r,
                     start_angle: 0.0,
                     end_angle: std::f64::consts::PI,
                 },
             ],
         };
-        let tool = self
-            .make_face(&plane, &outer, &[])
-            .and_then(|f| self.extrude(&f, Extent::Distance(t1 - t0 + 2.0 * m)))
-            .map_err(|_| backend("full-round fillet"))?;
-        // The round touches the old center plane along a line, where the cut
-        // splits it; `cut_unify` merges the pieces back into one face.
-        ffi::cut_unify(&s.0, &tool.0)
+        let prism = |profile: &ProfileLoop| {
+            self.make_face(&plane, profile, &[])
+                .and_then(|f| self.extrude(&f, Extent::Distance(t1 - t0)))
+                .map_err(|_| backend("full-round fillet"))
+        };
+        let (block, round) = (prism(&block)?, prism(&half_disc)?);
+        // The end faces of the round and of the rib below it are coplanar
+        // pieces after the join; `cut_fuse_unify` merges them into one face.
+        ffi::cut_fuse_unify(&s.0, &block.0, &round.0)
             .map(OcctShape)
             .ok_or_else(|| backend("full-round fillet"))
     }
@@ -2865,6 +2871,62 @@ mod tests {
         assert_rel(K.volume(&r).unwrap(), 120.0 + 45.0 * PI, 1e-6);
         assert_eq!(K.face_count(&r).unwrap(), 6);
         assert_bbox(&r, [0.0; 3], [6.0, 10.0, 5.0]);
+    }
+
+    /// Rounds the top z = 10 of the rib [0,4]×[0,20]×[0,10] (sides x = 0 and
+    /// x = 4) inside `part`.
+    fn full_round_rib_in(part: &OcctShape) -> OcctShape {
+        let (x0, top, x4) = (
+            planar_face(part, 0, 0.0),
+            planar_face(part, 2, 10.0),
+            planar_face(part, 0, 4.0),
+        );
+        K.fillet_full_round(part, x0, top, x4).unwrap()
+    }
+
+    /// The face of `s` in the plane `axis = value` has the bounding box
+    /// `min`–`max`.
+    fn assert_plane_face_box(s: &OcctShape, axis: usize, value: f64, min: Point3, max: Point3) {
+        let f = planar_face(s, axis, value);
+        assert_box_close(K.sub_shape_bounding_box(s, f).unwrap(), min, max);
+    }
+
+    #[test]
+    fn fillet_full_round_leaves_a_taller_wall_at_one_end_unchanged() {
+        let rib = K.make_box([0.0; 3], [4.0, 20.0, 10.0]).unwrap();
+        let wall = K.make_box([-5.0, 20.0, 0.0], [14.0, 5.0, 15.0]).unwrap();
+        let part = K.union(&rib, &wall).unwrap();
+        let r = full_round_rib_in(&part);
+        assert_eq!(K.body_count(&r).unwrap(), 1);
+        assert_rel(K.volume(&r).unwrap(), 1050.0 + 640.0 + 40.0 * PI, 1e-6);
+        assert_bbox(&r, [-5.0, 0.0, 0.0], [9.0, 25.0, 15.0]);
+        // The wall's faces keep their extent.
+        let (lo, hi) = ([-5.0, 20.0, 0.0], [9.0, 25.0, 15.0]);
+        assert_plane_face_box(&r, 0, -5.0, lo, [-5.0, 25.0, 15.0]);
+        assert_plane_face_box(&r, 0, 9.0, [9.0, 20.0, 0.0], hi);
+        assert_plane_face_box(&r, 1, 25.0, [-5.0, 25.0, 0.0], hi);
+        assert_plane_face_box(&r, 2, 15.0, [-5.0, 20.0, 15.0], hi);
+        assert_plane_face_box(&r, 1, 20.0, lo, [9.0, 20.0, 15.0]);
+        assert_close(K.volume(&part).unwrap(), 1050.0 + 800.0);
+    }
+
+    #[test]
+    fn fillet_full_round_leaves_a_taller_neighbor_beside_a_side_unchanged() {
+        // A base plate joins the rib to a taller block 0.5 beside side x = 0.
+        let rib = K.make_box([0.0; 3], [4.0, 20.0, 10.0]).unwrap();
+        let base = K.make_box([-4.0, 0.0, -2.0], [10.0, 20.0, 2.0]).unwrap();
+        let block = K.make_box([-4.0, 0.0, 0.0], [3.5, 20.0, 15.0]).unwrap();
+        let part = K.union(&K.union(&rib, &base).unwrap(), &block).unwrap();
+        let r = full_round_rib_in(&part);
+        assert_eq!(K.body_count(&r).unwrap(), 1);
+        assert_rel(
+            K.volume(&r).unwrap(),
+            400.0 + 1050.0 + 640.0 + 40.0 * PI,
+            1e-6,
+        );
+        // The block's face toward the rib and its top keep their extent.
+        assert_plane_face_box(&r, 0, -0.5, [-0.5, 0.0, 0.0], [-0.5, 20.0, 15.0]);
+        assert_plane_face_box(&r, 2, 15.0, [-4.0, 0.0, 15.0], [-0.5, 20.0, 15.0]);
     }
 
     #[test]

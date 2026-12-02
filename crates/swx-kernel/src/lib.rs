@@ -256,13 +256,13 @@ pub trait Kernel {
     /// from each other at distance `w`, and a planar `center` face
     /// perpendicular to both that shares an edge with each. The round is
     /// then a half cylinder of radius `r = w / 2` whose axis runs along
-    /// `center`, `r` inside both sides and `r` below `center`. Everything of
-    /// `s` above the axis level within the length of `center` and between
-    /// the sides is cut away outside that half cylinder, so the side and end
-    /// faces are trimmed to meet it and the rest of `s` is unchanged, except
-    /// that faces of the result lying on one surface are merged into one
-    /// (the round touches the old center plane along a line, which would
-    /// otherwise split it). `s` itself is unchanged.
+    /// `center`, `r` inside both sides and `r` below `center`. The block of
+    /// `s` between the sides, from the axis level up to `center` and over
+    /// the length of `center`, is replaced by that half cylinder, so the side
+    /// and end faces are trimmed to meet it and nothing outside the block
+    /// changes, except that faces of the result lying on one surface are
+    /// merged into one (e.g. the end of the round and the end face below
+    /// it). `s` itself is unchanged.
     ///
     /// It is [`KernelError::InvalidInput`], checked before the backend, when
     /// an entry is not a face or its index is out of range, and when the
