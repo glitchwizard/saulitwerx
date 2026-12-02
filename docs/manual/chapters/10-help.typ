@@ -84,6 +84,13 @@ Every message starts with `swx-qa: `. No picture is written when there is an err
   [`invalid input: the face list is empty`], [A shell was given no faces to open, or a draft no faces to tilt. Give at least one (@ch-shell, @ch-draft).],
   [`invalid input: vertex 1 is not on edge 11`], [A variable fillet's start vertex isn't one of its edge's two ends. Ask `adjacent` for the edge's vertices (@sec-fillet-variable).],
   [`invalid input: a variable fillet needs an edge and a vertex, got Face 0 and Vertex 2`], [The first sub-shape must be an edge, the second a vertex (@sec-fillet-variable).],
+  [`invalid input: the two face sets share no edge`], [A face fillet found no edge between a face of one set and a face of the other. Pick faces that meet (@sec-fillet-faces).],
+  [`invalid input: face 5 is in both face sets`], [A face fillet's two sets must not share a face. Put each face in one set (@sec-fillet-faces).],
+  [`invalid input: face 8 is given twice`], [A full round needs three different faces: two sides and the face between them (@sec-fillet-full-round).],
+  [`invalid input: the side faces are not parallel planes facing away from each other`], [A full round's sides must be the two flat, parallel faces of a wall (@sec-fillet-full-round).],
+  [`invalid input: the center face is not perpendicular to the side faces`], [A full round's middle face must be square to both sides (@sec-fillet-full-round).],
+  [`invalid input: the center face does not share an edge with face 10`], [A full round's middle face must touch each side along an edge (@sec-fillet-full-round).],
+  [`invalid input: the body is too short for a full round of radius 2: …`], [The rib's sides don't reach half its thickness below the middle face, so the round won't fit (@sec-fillet-full-round).],
   [`invalid input: counterbore diameter 5 must be larger than the hole diameter 6`], [A counterbore's recess must be wider than its hole (@sec-hole-mistakes).],
   [`invalid input: hole depth 4 must be larger than the counterbore depth 6`], [A blind hole must go deeper than its recess. Make it deeper, or go through all.],
   [`invalid input: countersink diameter 6 must be larger than the hole diameter 6.4`], [A countersink's cone must be wider than its hole (@sec-hole-mistakes).],
@@ -376,7 +383,7 @@ Every message starts `sltwx: `. Any document-file message above can follow it, w
 - No desktop app, 3D view, mouse or keyboard controls yet.
 - A sketch's regions can't be extruded or revolved directly yet: type the outline's pieces into a program (@ch-extrude, @ch-revolve).
 - An extrude can end on a face (@sec-extrude-to-face) only when the face is flat and parallel to the workplane, and it ends on the face's whole plane: it doesn't stop at the face's edges, or follow a curved face.
-- A fillet has one radius for all its edges, and a chamfer one size for all its edges: one distance, two distances, or a distance and an angle (@ch-fillet). A fillet whose radius changes along the edge rounds one edge per call, changing evenly from one end to the other (@sec-fillet-variable).
+- A fillet has one radius for all its edges, and a chamfer one size for all its edges: one distance, two distances, or a distance and an angle (@ch-fillet). A fillet whose radius changes along the edge rounds one edge per call, changing evenly from one end to the other (@sec-fillet-variable). A face fillet has one radius for all the edges it finds (@sec-fillet-faces). A full round works only on a rib with flat, parallel sides and a flat top square to them, and its radius is always half the rib's thickness (@sec-fillet-full-round).
 - A sealed shell (@sec-shell-closed) has one wall thickness, grown inward; it can't seal some faces and open others. Walls of different thicknesses grow inward only; an outward or centered shell has one thickness. Outward and centered shells have sharp outside corners.
 - A revolve turns one way from the outline's plane by an angle; it can't yet turn both ways or symmetrically.
 - An extrude's or a revolve's target is a solid you hold in your program. Faces and edges can be counted and numbered (@sec-topology), a plain extrude says which face each piece of the outline became (@sec-extrude-history), and a Boolean what became of each face (@sec-boolean-history), but they can't be picked, and their numbers don't last through a change; so the outline's workplane is given by its numbers (@sec-extrude-modes).

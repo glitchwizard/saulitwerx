@@ -79,6 +79,7 @@
     ("Extrude", [Pushing a flat outline straight out into a solid with straight sides.]),
     ("Extrude mode", [What an extrude does with its shape: keep it as a new solid, or join, cut or intersect it with a target body.]),
     ("Face", [One flat or curved patch of a solid's surface.]),
+    ("Face fillet", [A fillet of every edge where a face of one chosen set meets a face of another.]),
     ("Expression", [A small formula with units that works out a value, such as `d1 / 2 + 5 mm`.]),
     ("Feature", [One step in building a part, such as a sketch or a cut. Features are kept in the history.]),
     ("Feature tree", [Another name for a part's history.]),
@@ -102,6 +103,7 @@
     ("Fixed edge", [In a draft, the edge a face turns about. It stays where it is while the face tilts.]),
     ("Fillet", [A rounded face along an edge in place of the sharp edge, with a set radius.]),
     ("Fixed", [A constraint that keeps a point at exact coordinates.]),
+    ("Full round", [A rounding that replaces the top face of a rib with a half cylinder meeting both its sides. Its radius is half the rib's thickness.]),
     ("Fully constrained", [A sketch whose constraints and dimensions leave nothing free to move.]),
     ("From–to", [An extrude extent given by a start and an end distance along the workplane's normal.]),
     ("Geometry kernel", [The part of a CAD program that does the 3D math. Saulitwerx uses OpenCascade.]),
@@ -156,6 +158,7 @@
     ("Under-constrained", [Said of a sketch with at least one degree of freedom left.]),
     ("Union", [A Boolean operation that joins two solids into one.]),
     ("Unit", [What a number measures in, such as millimeters.]),
+    ("Rib", [A thin wall standing on a part to stiffen it.]),
     ("User parameter", [A parameter you create yourself, with a name you choose.]),
     ("Variable fillet", [A fillet whose radius changes evenly from one end of its edge to the other.]),
     ("Vertex", [A corner point of a solid, where its edges meet. Plural: vertices.]),
@@ -174,6 +177,13 @@
 }
 
 = What's new
+
+== 2026-12-02: round between faces, and round the top of a rib
+
+- *New for developers:* round every edge where two groups of faces meet, such as the top of a block and its sides, by naming the faces instead of the edges (@sec-fillet-faces).
+- *New for developers:* round the top of a rib right across, from one side to the other, with the radius set by the rib's thickness (@sec-fillet-full-round).
+- *Pictures:* a block rounded where its top meets one end and all four sides; a rib on a plate before and after its full round.
+- Reference: `fillet_faces`, `fillet_full_round`, and a new sample. Help: six new error messages, new common mistakes, and the known limitations updated. Glossary: three new terms: face fillet, full round and rib.
 
 == 2026-12-01: draft for two-part molds, draft about each face's own edge, and sealed shells
 
@@ -496,6 +506,7 @@ Later milestones add assemblies, 2D drawings and exploded views. The full plan i
         [`fillet` · `chamfer`], [round / bevel edges],
         [`chamfer_asymmetric`], [bevel by 2 sizes],
         [`fillet_variable`], [round, 2 radii],
+        [`fillet_faces` · `_full_round`], [round by faces; rib top],
         [`hole` · `metric_coarse`], [any hole; thread size],
         [`mirror` · `pattern_…`], [copies of a body],
         [`split` · `split_faces`], [cut / divide by a plane],
