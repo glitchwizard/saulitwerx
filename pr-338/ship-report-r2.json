@@ -1,0 +1,117 @@
+{
+  "active_task": null,
+  "artifacts": [
+    {
+      "description": "fix(kernel): full round changes nothing outside the rib's top block",
+      "ref": "03ea094",
+      "task_id": "gates-338",
+      "type": "commit"
+    }
+  ],
+  "checks": [
+    {
+      "name": "cargo fmt --all --check",
+      "passed": true,
+      "required": true,
+      "task_id": "gates-338",
+      "type": "lint",
+      "verified": true
+    },
+    {
+      "name": "cargo clippy --workspace --all-targets -- -D warnings",
+      "passed": true,
+      "required": true,
+      "task_id": "gates-338",
+      "type": "lint",
+      "verified": true
+    },
+    {
+      "name": "cargo test --workspace",
+      "passed": true,
+      "required": true,
+      "task_id": "gates-338",
+      "type": "test",
+      "verified": true
+    },
+    {
+      "name": "cargo clippy -p swx-kernel --all-targets --features occt -- -D warnings",
+      "passed": true,
+      "required": true,
+      "task_id": "gates-338",
+      "type": "lint",
+      "verified": true
+    },
+    {
+      "name": "cargo test -p swx-kernel --features occt",
+      "passed": false,
+      "required": true,
+      "task_id": "gates-338",
+      "type": "test",
+      "verified": true
+    },
+    {
+      "name": "cargo test -p swx-kernel --features occt",
+      "passed": true,
+      "required": true,
+      "task_id": "gates-338",
+      "type": "test",
+      "verified": true
+    },
+    {
+      "name": "cargo clippy -p swx-qa --all-targets --features occt -- -D warnings",
+      "passed": true,
+      "required": true,
+      "task_id": "gates-338",
+      "type": "lint",
+      "verified": true
+    },
+    {
+      "name": "cargo test -p swx-qa --features occt",
+      "passed": true,
+      "required": true,
+      "task_id": "gates-338",
+      "type": "test",
+      "verified": true
+    }
+  ],
+  "objective": {
+    "acceptance_criteria": [
+      "`fn fillet_full_round(&self, s: &Self::Shape, side1: SubShape, center: SubShape, side2: SubShape) -> Result<Self::Shape, KernelError>` on `Kernel`, documented: `center` is replaced by a round tangent to `side1`, `center` and `side2`. For planar parallel sides at distance `w` and a planar center face meeting both, the round is a half cylinder of radius `w/2`. The other faces are trimmed to meet it; the rest of `s` is unchanged, and `s` itself is unchanged.",
+      "`KernelError::InvalidInput`, checked before the backend, for an entry that is not a face or whose index is out of range, and for the same face given twice. Side faces that are not parallel planes, a center face that isn't planar or doesn't share an edge with both sides, and a body too short for the round (height below `w/2`) are errors (not panics). `s` is unchanged either way.",
+      "With `--features occt` (faces found by `face_plane` or `sub_shape_bounding_box`, not a hard-coded index): 1. Rib [0,4]×[0,20]×[0,10], sides x = 0 and x = 4, center z = 10: 1 body, volume 640 + 40π (relative 1e-6), surface area 464 + 44π (relative 1e-6), bounding box (0,0,0)–(4,20,10) (within 1e-6), 6 faces, and one cylindrical face of radius 2 whose axis is parallel to y through (2, ·, 8) (within 1e-6, checked with the M6-04e query, #302). 2. Rib [0,6]×[0,10]×[0,5], sides x = 0 and x = 6, center z = 5: volume 120 + 45π (relative 1e-6), 6 faces. 3. Rib as in 1 with sides x = 0 and y = 0 (not parallel) gives an error; the same face as both sides gives `InvalidInput`; an edge in place of a face gives `InvalidInput`; rib [0,4]×[0,20]×[0,1] (height 1 < r 2) gives an error. The input rib still has volume 800.",
+      "Any new `unsafe` is in `swx-kernel::ffi`, with a comment; any new or changed shim function catches all C++ exceptions, as the others do.",
+      "`cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace` pass, and CI's `swx-kernel (occt)` job passes.",
+      "QA report (FACTORY §6b) posted on the PR."
+    ],
+    "completed_at": "2026-12-02T10:25:48.345199931+00:00",
+    "constraints": [],
+    "created_at": "2026-12-02T10:25:11.482957475+00:00",
+    "description": "M3-05e: swx-kernel: full-round fillet of a planar face between two parallel side faces",
+    "project_id": "saulitwerx",
+    "scope": "",
+    "status": "completed"
+  },
+  "project_id": "saulitwerx",
+  "recent_actions": [],
+  "task_list": [
+    {
+      "actions_count": 0,
+      "artifacts_count": 1,
+      "checks_count": 8,
+      "estimate": "small",
+      "id": "gates-338",
+      "status": "completed",
+      "title": "Gates for PR #338 head 03ea094 (fix: full round changes nothing outside the rib's top block)",
+      "type": "test"
+    }
+  ],
+  "tasks": {
+    "active": 0,
+    "blocked": 0,
+    "completed": 1,
+    "planned": 0,
+    "skipped": 0,
+    "total": 1
+  },
+  "think_refs": []
+}
