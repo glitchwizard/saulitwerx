@@ -136,6 +136,10 @@ name = "mirror_pattern"
 required-features = ["occt"]
 
 [[example]]
+name = "pattern_options"
+required-features = ["occt"]
+
+[[example]]
 name = "path_pattern"
 required-features = ["occt"]
 

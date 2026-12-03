@@ -29,7 +29,7 @@ Both work on whole bodies (@sec-bodies). To pattern a hole, you pattern the soli
   caption: [What the three operations are for. The bracket is half a part and its mirror image, joined. The grid and the bolt circle are each one pin, patterned and cut from the part. Each picture is scaled to fill its frame.],
 ) <fig-patterns>
 
-*In Saulitwerx today:* the geometry engine can mirror a body across any plane; copy it in a straight line, a grid, round an axis or along a flat path; and split it with a plane, or divide its faces along one. Each call gives back new shapes and leaves the original alone; you join or cut the copies yourself with `combine` (@sec-bodies). You can't pattern a feature, such as a hole with its settings, or skip some copies, or follow a path that leaves its plane yet. Mirrors, patterns and splits aren't recorded in a part's history.
+*In Saulitwerx today:* the geometry engine can mirror a body across any plane; copy it in a straight line, a grid, round an axis or along a flat path; and split it with a plane, or divide its faces along one. Each call gives back new shapes and leaves the original alone; you join or cut the copies yourself with `combine` (@sec-bodies). A rectangular or circular pattern can also be centered on the original, skip copies, or be spaced by the angle between copies (@sec-pattern-options). You can't pattern a feature, such as a hole with its settings, or follow a path that leaves its plane yet. Mirrors, patterns and splits aren't recorded in a part's history.
 
 == Mirror a body <sec-mirror>
 
@@ -130,6 +130,97 @@ The program is `crates/swx-kernel/examples/mirror_pattern.rs`. It does three thi
 #tip(title: [Patterning a boss instead of a hole])[To add copies rather than cut them, join them: `combine(BooleanOp::Union, &part, &copies)`. Copies that don't touch the part, or each other, stay separate bodies (@sec-bodies).]
 
 #caution(title: [Copies that overlap])[Nothing stops two copies from landing on top of each other, for example with a spacing smaller than the body. Cutting overlapping pins makes one bigger, odd-shaped hole. Check the spacing against the size of what you are copying.]
+
+== Center a pattern, leave copies out, or set the angle between copies <sec-pattern-options>
+
+#idx("pattern, midplane")
+#idx("pattern, skipped copies")
+The plain patterns above always start at the original and run one way from it. Three options change that.
+
+*Center the pattern on the original.* Often the body you model sits where the middle of the pattern should be: the center hole of a grid, or the top bolt of an arc of bolts. A #term(key: "midplane pattern")[midplane pattern] spreads the copies on both sides of the original instead of only beyond it, so the original stays in the middle. Three copies 15 mm apart land at −15, 0 and +15 mm, not at 0, 15 and 30 mm. With an even count there is no exact middle, so the extra copy goes on the positive side: four copies land at −15, 0, +15 and +30 mm. In a grid you choose midplane for each direction on its own.
+
+*Leave copies out.* A grid of vent holes may need a gap for a label, a boss or a screw. Name the copies you don't want, and the pattern skips them. A copy is named by its place in the grid, `(i, j)`: i counts along the first direction and j along the second, both from 0. The original can't be skipped.
+
+*Set the angle between copies.* A circular pattern normally takes the total angle and works out the spacing. Sometimes you know the spacing instead: holes 25° apart, however many there are. Give the angle between neighboring copies, the #term(key: "step angle")[step angle], and the count. The copies must not go all the way round and land on each other: the count less one, times the step, must stay under a full turn. A negative step goes the other way round.
+
+#image-row(
+  (
+    // cargo run -p swx-kernel --features occt --example pattern_options -- shapes
+    // swx-qa render --step shapes/<name>.step --size 900x700 -o docs/manual/img/<name>.png
+    ("img/pattern-one-side.png", "Without midplane", "A rectangular plate with nine holes in a 3 by 3 grid that starts at the middle of the plate and runs toward one corner"),
+    ("img/pattern-centered.png", "With midplane", "The same plate with the same nine holes, now centered on the middle of the plate"),
+  ),
+  caption: [One pin at the middle of an 80 × 50 mm plate, patterned 3 × 3. Without midplane the grid starts at the pin and runs off to one side; with midplane in both directions the pin is the middle hole.],
+) <fig-pattern-midplane>
+
+#image-row(
+  (
+    // swx-qa render --step shapes/pattern-skipped.step --size 900x700 -o docs/manual/img/pattern-skipped.png
+    ("img/pattern-skipped.png", "Six copies skipped", "A rectangular plate with a grid of 22 holes, seven along and four across, with a plain area in the middle where six holes are left out"),
+    // swx-qa render --step shapes/pattern-arc-centered.step --size 900x700 -o docs/manual/img/pattern-arc-centered.png
+    ("img/pattern-arc-centered.png", "Midplane round an axis", "A round flange with five holes spread over a third of a turn, the original hole in the middle of them"),
+  ),
+  caption: [Left: a 7 × 4 vent grid with a 3 × 2 block skipped, leaving room for a label. Right: five bolt holes over 120°, centered on the original at 90°, so they land at 30°, 60°, 90°, 120° and 150°.],
+) <fig-pattern-options>
+
+#task-intro(
+  goal: [Center a grid on its middle hole, leave a gap in a vent grid, center an arc of bolt holes, and space bolt holes by the angle between them.],
+  needs: [Saulitwerx built with OpenCascade, and `swx-qa` built with it too (@ch-install).],
+  time: [5 minutes.],
+)
+
+#steps(
+  [#block(breakable: false)[Run the sample program, and tell it to save its parts in a folder called `shapes`:
+  #term-block("cargo run -p swx-kernel --features occt --example pattern_options -- shapes")]
+  It prints where the copies landed for each pattern, four errors on purpose, then the files it wrote:
+  #term-block(label: "Output", "one side: 9 copies at (40,25) (40,35) (40,45) (55,25) (55,35) (55,45)\n    (70,25) (70,35) (70,45)\nmidplane: 9 copies at (25,15) (25,25) (25,35) (40,15) (40,25) (40,35)\n    (55,15) (55,25) (55,35)\nrow of 4, midplane: (25,25) (40,25) (55,25) (70,25)\nvent: 7 × 4 = 28 places, 6 skipped, 22 copies\nvent plate 16889.82 mm³, 28 faces\n120°, midplane: 5 copies at 30° 60° 90° 120° 150°\n25° apart: 90° 115° 140° 165°\n25° apart, midplane: 65° 90° 115° 140°\nskip the original -> error: invalid input: skipped copy (0, 0) is the\n    original, which can't be skipped\nskip (7, 0) -> error: invalid input: skipped copy (7, 0) is outside the\n    7 × 4 pattern\nstep 0 -> error: invalid input: pattern step angle must be finite and\n    non-zero, got 0\n5 copies 90° apart -> error: invalid input: pattern copies span\n    6.283185307179586 radians; (count − 1)·|step| must be below 2π\n…  (the geometry engine's file reports)\nwrote shapes/pattern-one-side.step\nwrote shapes/pattern-centered.step\nwrote shapes/pattern-skipped.step\nwrote shapes/pattern-arc-centered.step")
+  Six long lines are wrapped here to fit the page.],
+  [Read the `one side` and `midplane` lines. The pin is at (40, 25), the middle of the plate. Without midplane the nine copies run from it to (70, 45); with midplane they run from (25, 15) to (55, 35), and the pin is the middle one. They come row by row, as before.],
+  [Read the `row of 4` line. Four copies have no middle one, so with midplane the pin, at x = 40, is the second, and the extra copy is on the positive side, at x = 70.],
+  [Read the `vent` lines. Seven holes along X and four along Y make 28 places. Skipping copies 2 to 4 along X in rows 1 and 2 leaves 22 holes. Each hole 6 mm across takes 141.37 mm³ from the 80 × 50 × 5 mm plate: 20000 − 22 × 141.37 = 16889.82 mm³.],
+  [Read the `120°` line. Five copies over 120° are 30° apart, as without midplane, but centered on the original hole at 90°.],
+  [Read the two `25° apart` lines. Given the step instead of the total, four copies land 25° apart: from the original onward, or, with midplane, one before it and two after.],
+  [Read the errors. They are caught before the geometry engine is called, and nothing is made. Five copies 90° apart would span 360°, so the last would land on the first.],
+  [#block(breakable: false)[Draw the vent plate:
+  #term-block("target/release/swx-qa render --step shapes/pattern-skipped.step -o vent.png")
+  Open `vent.png`. You should see the left-hand plate of @fig-pattern-options. Draw the other files the same way.]],
+)
+
+#result[A grid centered on its middle hole, a vent grid with a gap, and bolt holes placed round the original or by the angle between them.]
+
+#block(breakable: false)[
+=== How the sample is built
+
+The program is `crates/swx-kernel/examples/pattern_options.rs`. A rectangular pattern with options takes each direction as a `PatternDirection`: the direction, the count, the spacing and whether to center it:
+
+```rust
+let across = PatternDirection { dir: [1.0, 0.0, 0.0], count: 3,
+                                spacing: 15.0, midplane: true };
+let up = PatternDirection { dir: [0.0, 1.0, 0.0], count: 3,
+                            spacing: 10.0, midplane: true };
+let pins = k.pattern_rectangular_dirs(&pin, across, Some(up))?;
+```
+]
+
+#block(breakable: false)[
+`pattern_rectangular_skip` takes the same directions and a list of `(i, j)` places to leave out; here `row` and `col` are the vent's two directions, `col` already wrapped in `Some`. Without a second direction, j is always 0:
+
+```rust
+let skip = [(2, 1), (3, 1), (4, 1), (2, 2), (3, 2), (4, 2)];
+let holes = k.pattern_rectangular_skip(&pin, row, col, &skip)?;
+```
+]
+
+#block(breakable: false)[
+Round an axis, `pattern_circular_midplane` takes the same total angle as `pattern_circular`, and `pattern_circular_step` the step angle and the midplane choice. Both angles are in radians:
+
+```rust
+let arc = k.pattern_circular_midplane(&bolt, z, 5, 120f64.to_radians())?;
+let apart = k.pattern_circular_step(&bolt, z, 4, 25f64.to_radians(), false)?;
+```
+]
+
+#tip(title: [Which copy is the original?])[Without midplane, copy `(0, 0)` is the original. With midplane in a direction of count c, the original is copy ⌊(c − 1) ÷ 2⌋ in that direction: copy 1 of 3, copy 1 of 4. Count from there when you choose copies to skip.]
 
 == Pattern a body along a path <sec-pattern-path>
 
@@ -315,6 +406,9 @@ let circled = k.split_faces_by_face(&block, &post, side)?;
 - *A direction, normal or axis of length zero.* #raw("invalid input: pattern direction 1 must be non-zero"), #raw("mirror plane normal must be non-zero"), or #raw("pattern axis direction must be non-zero"). Give a direction that points somewhere, such as `[1.0, 0.0, 0.0]`.
 - *A number that isn't a number.* #raw("invalid input: pattern spacing 1 must be finite, got [NaN]"). The same message names `mirror plane origin`, `pattern axis origin` or a direction when one of those holds an infinite value or NaN, usually the result of a division by zero earlier in your program.
 - *An angle in degrees.* #raw("invalid input: pattern total angle must be in (0, 2π] radians, got 6.981317007977318"). The total angle is in radians: 360° is 2π, about 6.283. Convert with `to_radians()`. An angle of 0 or less is refused too.
+- *Skipping the original, or a copy that isn't there.* #raw("invalid input: skipped copy (0, 0) is the original, which can't be skipped"), or #raw("skipped copy (7, 0) is outside the 7 × 4 pattern"). Places count from 0, so a row of 7 ends at 6. With midplane, the original is the middle copy, not `(0, 0)` (@sec-pattern-options).
+- *A step angle of zero, or one that goes all the way round.* #raw("invalid input: pattern step angle must be finite and non-zero, got 0"), or #raw("pattern copies span 6.283185307179586 radians; (count − 1)·|step| must be below 2π"). Five copies 90° apart would put the last on the first: use four, or a smaller step.
+- *Expecting a midplane pattern with an even count to be balanced.* There is no middle copy, so the extra one goes on the positive side. Use an odd count for an even spread, or turn the direction round.
 - *A path with a gap, a circle, or nothing in it.* #raw("invalid input: pattern path: segment 1 doesn't meet segment 0 within 0.0000001"), #raw("pattern path: circles (closed paths) are not supported"), or #raw("pattern path is empty"). A path pattern checks its path by the same rules as a sweep (@sec-sweep-mistakes). Join the pieces end to end, and use an arc instead of a whole circle.
 - *A body away from the path's start.* The copies keep the body's offset from the start, so they follow a line beside the path. Put the body at the start of the path.
 - *A split plane of length zero, or not a number.* #raw("invalid input: split plane normal must be non-zero"), or #raw("split plane origin must be finite, got [NaN, 0.0, 0.0]").
