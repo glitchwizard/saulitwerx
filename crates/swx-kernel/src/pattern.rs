@@ -1,7 +1,8 @@
 //! Input checks and copy placements for [`Kernel::mirror`],
 //! [`Kernel::pattern_rectangular`], [`Kernel::pattern_circular`] (M6-01a),
 //! [`Kernel::pattern_path`] (M6-01b), [`Kernel::pattern_path_aligned`]
-//! (M6-01c) and [`Kernel::pattern_rectangular_dirs`] (M6-01e). Plain
+//! (M6-01c), [`Kernel::pattern_rectangular_dirs`] (M6-01e) and
+//! [`Kernel::pattern_circular_step`] (M6-01h). Plain
 //! functions, so they are tested without OCCT; the backend only applies the
 //! resulting rigid transforms.
 //!
@@ -11,6 +12,7 @@
 //! [`Kernel::pattern_path`]: crate::Kernel::pattern_path
 //! [`Kernel::pattern_path_aligned`]: crate::Kernel::pattern_path_aligned
 //! [`Kernel::pattern_rectangular_dirs`]: crate::Kernel::pattern_rectangular_dirs
+//! [`Kernel::pattern_circular_step`]: crate::Kernel::pattern_circular_step
 
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
@@ -201,6 +203,45 @@ pub(crate) fn circular_angles_midplane(
     let first = -(((count - 1) / 2) as f64);
     let angles = (0..count).map(|i| (i as f64 + first) * step).collect();
     Ok((origin, dir, angles))
+}
+
+/// The axis origin, unit axis direction and rotation angle of each copy of
+/// a circular pattern given the angle between neighboring copies
+/// ([`Kernel::pattern_circular_step`], M6-01h): copy i turns by `k·step`,
+/// with `k = i` without `midplane` and `k = i − ⌊(count − 1)/2⌋` with it
+/// (as [`first_step`]). So the original (k = 0) is always one of the copies;
+/// a negative `step` turns the other way.
+///
+/// A count of 0, a `step` that is zero or not finite, `(count − 1)·|step|`
+/// at or above `2π − FULL_TURN_TOLERANCE` (two copies would land on the same
+/// angle), a non-finite axis origin, or a zero or non-finite axis direction
+/// is `InvalidInput`.
+///
+/// [`Kernel::pattern_circular_step`]: crate::Kernel::pattern_circular_step
+#[cfg_attr(not(feature = "occt"), allow(dead_code))]
+pub(crate) fn circular_angles_step(
+    axis: Axis,
+    count: usize,
+    step: f64,
+    midplane: bool,
+) -> Result<(Point3, [f64; 3], Vec<f64>), KernelError> {
+    finite("pattern axis origin", &axis.origin)?;
+    let dir = normalized("pattern axis direction", axis.dir)?;
+    check_count("pattern count", count)?;
+    if !step.is_finite() || step == 0.0 {
+        return Err(invalid(format!(
+            "pattern step angle must be finite and non-zero, got {step}"
+        )));
+    }
+    let span = (count - 1) as f64 * step.abs();
+    if span >= TAU - FULL_TURN_TOLERANCE {
+        return Err(invalid(format!(
+            "pattern copies span {span} radians; (count − 1)·|step| must be below 2π"
+        )));
+    }
+    let first = first_step(count, midplane);
+    let angles = (0..count).map(|i| (i as f64 + first) * step).collect();
+    Ok((axis.origin, dir, angles))
 }
 
 /// Arc length of one path edge: its length for a line, `radius · |sweep|`
@@ -609,6 +650,65 @@ mod tests {
         for (n, r) in bad.into_iter().enumerate() {
             assert!(is_invalid(r), "case {n}");
         }
+    }
+
+    fn step_angles(count: usize, step: f64, midplane: bool) -> Vec<f64> {
+        let (origin, dir, angles) = circular_angles_step(Z_AXIS, count, step, midplane).unwrap();
+        assert_eq!((origin, dir), ([0.0; 3], [0.0, 0.0, 1.0]));
+        angles
+    }
+
+    #[test]
+    fn circular_step_angles_with_and_without_midplane() {
+        let s = PI / 6.0;
+        assert_close(&step_angles(1, s, false), &[0.0]);
+        assert_close(&step_angles(1, s, true), &[0.0]);
+        assert_close(&step_angles(2, s, false), &[0.0, s]);
+        assert_close(&step_angles(2, s, true), &[0.0, s]);
+        assert_close(&step_angles(3, s, false), &[0.0, s, 2.0 * s]);
+        assert_close(&step_angles(3, s, true), &[-s, 0.0, s]);
+        assert_close(&step_angles(4, s, true), &[-s, 0.0, s, 2.0 * s]);
+        // A negative step turns the other way; 3·π/2 is below a full turn.
+        let q = -FRAC_PI_2;
+        assert_close(&step_angles(4, q, false), &[0.0, q, 2.0 * q, 3.0 * q]);
+        assert_close(&step_angles(3, q, true), &[-q, 0.0, q]);
+    }
+
+    #[test]
+    fn circular_step_rejects_bad_counts_steps_spans_and_axes() {
+        let bad = [
+            circular_angles_step(Z_AXIS, 0, 0.5, false),
+            circular_angles_step(Z_AXIS, 3, 0.0, false),
+            circular_angles_step(Z_AXIS, 3, f64::NAN, true),
+            circular_angles_step(Z_AXIS, 3, f64::INFINITY, false),
+            circular_angles_step(Z_AXIS, 5, FRAC_PI_2, false),
+            circular_angles_step(Z_AXIS, 5, -FRAC_PI_2, true),
+            circular_angles_step(Z_AXIS, 2, TAU, false),
+            circular_angles_step(
+                Axis {
+                    dir: [0.0; 3],
+                    ..Z_AXIS
+                },
+                3,
+                0.5,
+                false,
+            ),
+            circular_angles_step(
+                Axis {
+                    origin: [f64::NAN, 0.0, 0.0],
+                    ..Z_AXIS
+                },
+                3,
+                0.5,
+                false,
+            ),
+        ];
+        for (n, r) in bad.into_iter().enumerate() {
+            assert!(is_invalid(r), "case {n}");
+        }
+        // Just below a full turn is fine; a count of 1 never spans anything.
+        assert!(circular_angles_step(Z_AXIS, 2, TAU - 1e-9, false).is_ok());
+        assert!(circular_angles_step(Z_AXIS, 1, 100.0, false).is_ok());
     }
 
     fn line(start: [f64; 2], end: [f64; 2]) -> Segment2 {

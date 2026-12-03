@@ -1223,6 +1223,26 @@ impl Kernel for OcctKernel {
             .collect()
     }
 
+    fn pattern_circular_step(
+        &self,
+        s: &OcctShape,
+        axis: Axis,
+        count: usize,
+        step: f64,
+        midplane: bool,
+    ) -> Result<Vec<OcctShape>, KernelError> {
+        let (origin, dir, angles) =
+            crate::pattern::circular_angles_step(axis, count, step, midplane)?;
+        angles
+            .into_iter()
+            .map(|angle| {
+                ffi::transform(&s.0, Transform::Rotate { origin, dir, angle })
+                    .map(OcctShape)
+                    .ok_or_else(|| backend("pattern_circular_step"))
+            })
+            .collect()
+    }
+
     fn pattern_path(
         &self,
         s: &OcctShape,
@@ -5835,6 +5855,67 @@ mod tests {
             K.pattern_circular_midplane(&cyl, z, 3, 0.0),
             K.pattern_circular_midplane(&cyl, z, 3, 7.0),
             K.pattern_circular_midplane(&cyl, zero_dir, 3, PI),
+        ] {
+            assert!(matches!(r, Err(KernelError::InvalidInput(_))));
+        }
+    }
+
+    /// M6-01h case 1: count 3, step π/6, no midplane.
+    #[test]
+    fn circular_pattern_step_plain() {
+        let (cyl, z, base_center) = midplane_fixture();
+        let r3 = 10.0 * 3f64.sqrt();
+        let copies = K
+            .pattern_circular_step(&cyl, z, 3, PI / 6.0, false)
+            .unwrap();
+        assert_eq!(copies.len(), 3);
+        for c in &copies {
+            assert_volume(K.volume(c).unwrap(), 20.0 * PI);
+        }
+        assert_point(base_center(&copies[0]), [20.0, 0.0, 0.0]);
+        assert_point(base_center(&copies[1]), [r3, 10.0, 0.0]);
+        assert_point(base_center(&copies[2]), [10.0, r3, 0.0]);
+        // The input is unchanged.
+        assert_point(base_center(&cyl), [20.0, 0.0, 0.0]);
+    }
+
+    /// M6-01h case 2: count 3, step π/6, midplane.
+    #[test]
+    fn circular_pattern_step_midplane() {
+        let (cyl, z, base_center) = midplane_fixture();
+        let r3 = 10.0 * 3f64.sqrt();
+        let copies = K.pattern_circular_step(&cyl, z, 3, PI / 6.0, true).unwrap();
+        assert_eq!(copies.len(), 3);
+        assert_point(base_center(&copies[0]), [r3, -10.0, 0.0]);
+        assert_point(base_center(&copies[1]), [20.0, 0.0, 0.0]);
+        assert_point(base_center(&copies[2]), [r3, 10.0, 0.0]);
+    }
+
+    /// M6-01h case 3: count 4, step −π/2 turns clockwise.
+    #[test]
+    fn circular_pattern_step_negative() {
+        let (cyl, z, base_center) = midplane_fixture();
+        let copies = K
+            .pattern_circular_step(&cyl, z, 4, -PI / 2.0, false)
+            .unwrap();
+        assert_eq!(copies.len(), 4);
+        assert_point(base_center(&copies[0]), [20.0, 0.0, 0.0]);
+        assert_point(base_center(&copies[1]), [0.0, -20.0, 0.0]);
+        assert_point(base_center(&copies[2]), [-20.0, 0.0, 0.0]);
+        assert_point(base_center(&copies[3]), [0.0, 20.0, 0.0]);
+    }
+
+    /// M6-01h case 4.
+    #[test]
+    fn circular_pattern_step_rejects_bad_inputs() {
+        let (cyl, z, _) = midplane_fixture();
+        let zero_dir = Axis { dir: [0.0; 3], ..z };
+        for r in [
+            K.pattern_circular_step(&cyl, z, 0, PI / 6.0, false),
+            K.pattern_circular_step(&cyl, z, 3, 0.0, false),
+            K.pattern_circular_step(&cyl, z, 3, f64::NAN, false),
+            K.pattern_circular_step(&cyl, z, 5, PI / 2.0, false),
+            K.pattern_circular_step(&cyl, zero_dir, 3, PI / 6.0, false),
         ] {
             assert!(matches!(r, Err(KernelError::InvalidInput(_))));
         }
