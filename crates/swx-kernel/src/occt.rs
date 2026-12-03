@@ -1204,6 +1204,25 @@ impl Kernel for OcctKernel {
             .collect()
     }
 
+    fn pattern_circular_midplane(
+        &self,
+        s: &OcctShape,
+        axis: Axis,
+        count: usize,
+        total_angle: f64,
+    ) -> Result<Vec<OcctShape>, KernelError> {
+        let (origin, dir, angles) =
+            crate::pattern::circular_angles_midplane(axis, count, total_angle)?;
+        angles
+            .into_iter()
+            .map(|angle| {
+                ffi::transform(&s.0, Transform::Rotate { origin, dir, angle })
+                    .map(OcctShape)
+                    .ok_or_else(|| backend("pattern_circular_midplane"))
+            })
+            .collect()
+    }
+
     fn pattern_path(
         &self,
         s: &OcctShape,
@@ -5741,6 +5760,84 @@ mod tests {
         let three = K.pattern_circular(&cyl, z, 3, PI / 2.0).unwrap();
         assert_eq!(three.len(), 3);
         assert_point(base_center(&three[2]), [0.0, 20.0, 0.0]);
+    }
+
+    /// The M6-01f cylinder (radius 2, height 5, base center (20, 0, 0)), the
+    /// Z axis through the origin, and a copy's base center from its
+    /// bounding box.
+    fn midplane_fixture() -> (OcctShape, Axis, impl Fn(&OcctShape) -> Point3) {
+        let cyl = K.make_cylinder([20.0, 0.0, 0.0], 2.0, 5.0).unwrap();
+        let z = Axis {
+            origin: [0.0; 3],
+            dir: [0.0, 0.0, 1.0],
+        };
+        let base_center = |s: &OcctShape| {
+            let bb = K.bounding_box(s).unwrap();
+            [
+                (bb.min[0] + bb.max[0]) / 2.0,
+                (bb.min[1] + bb.max[1]) / 2.0,
+                bb.min[2],
+            ]
+        };
+        (cyl, z, base_center)
+    }
+
+    /// M6-01f cases 1 and 2: partial patterns centered on the original.
+    #[test]
+    fn circular_pattern_midplane_partial() {
+        let (cyl, z, base_center) = midplane_fixture();
+        let h = 20.0 * (PI / 4.0).cos();
+        let three = K.pattern_circular_midplane(&cyl, z, 3, PI / 2.0).unwrap();
+        assert_eq!(three.len(), 3);
+        for c in &three {
+            assert_volume(K.volume(c).unwrap(), 20.0 * PI);
+        }
+        assert_point(base_center(&three[0]), [h, -h, 0.0]);
+        assert_point(base_center(&three[1]), [20.0, 0.0, 0.0]);
+        assert_point(base_center(&three[2]), [h, h, 0.0]);
+        let four = K.pattern_circular_midplane(&cyl, z, 4, PI / 2.0).unwrap();
+        assert_eq!(four.len(), 4);
+        let r3 = 10.0 * 3f64.sqrt();
+        assert_point(base_center(&four[0]), [r3, -10.0, 0.0]);
+        assert_point(base_center(&four[3]), [10.0, r3, 0.0]);
+        // The input is unchanged.
+        assert_point(base_center(&cyl), [20.0, 0.0, 0.0]);
+    }
+
+    /// M6-01f case 3: a full turn gives the same positions as
+    /// `pattern_circular`, starting at −120°.
+    #[test]
+    fn circular_pattern_midplane_full_turn() {
+        let (cyl, z, base_center) = midplane_fixture();
+        let six = K.pattern_circular_midplane(&cyl, z, 6, 2.0 * PI).unwrap();
+        assert_eq!(six.len(), 6);
+        let r3 = 10.0 * 3f64.sqrt();
+        assert_point(base_center(&six[0]), [-10.0, -r3, 0.0]);
+        let plain = K.pattern_circular(&cyl, z, 6, 2.0 * PI).unwrap();
+        let mut unmatched: Vec<Point3> = plain.iter().map(&base_center).collect();
+        for c in &six {
+            let p = base_center(c);
+            let near = |q: &Point3| (0..3).all(|k| (p[k] - q[k]).abs() <= 1e-6);
+            let at = unmatched.iter().position(near);
+            assert!(at.is_some(), "{p:?} not in {unmatched:?}");
+            unmatched.remove(at.unwrap());
+        }
+        assert!(unmatched.is_empty());
+    }
+
+    /// M6-01f case 4.
+    #[test]
+    fn circular_pattern_midplane_rejects_bad_inputs() {
+        let (cyl, z, _) = midplane_fixture();
+        let zero_dir = Axis { dir: [0.0; 3], ..z };
+        for r in [
+            K.pattern_circular_midplane(&cyl, z, 0, PI),
+            K.pattern_circular_midplane(&cyl, z, 3, 0.0),
+            K.pattern_circular_midplane(&cyl, z, 3, 7.0),
+            K.pattern_circular_midplane(&cyl, zero_dir, 3, PI),
+        ] {
+            assert!(matches!(r, Err(KernelError::InvalidInput(_))));
+        }
     }
 
     #[test]

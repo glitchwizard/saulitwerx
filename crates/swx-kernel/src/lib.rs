@@ -737,6 +737,25 @@ pub trait Kernel {
         total_angle: f64,
     ) -> Result<Vec<Self::Shape>, KernelError>;
 
+    /// As [`Kernel::pattern_circular`], with the midplane option: the copies
+    /// spread on both sides of `s`. The angle step is the same:
+    /// `total_angle/count` for a full turn (2π within 1e-12), otherwise
+    /// `total_angle/(count − 1)`. Copy i turns about `axis` by `k·step`, with
+    /// `k = i − ⌊(count − 1)/2⌋`. So `s` itself (k = 0) is always one of the
+    /// copies, a partial pattern is centered on it, and with an even count
+    /// the extra copy is on the positive side. A count of 1 gives `s` alone.
+    /// `s` is unchanged.
+    ///
+    /// The same inputs are [`KernelError::InvalidInput`] as for
+    /// [`Kernel::pattern_circular`], checked before the backend.
+    fn pattern_circular_midplane(
+        &self,
+        s: &Self::Shape,
+        axis: Axis,
+        count: usize,
+        total_angle: f64,
+    ) -> Result<Vec<Self::Shape>, KernelError>;
+
     /// `count` copies of `s` spaced equally along a planar path, each keeping
     /// `s`'s orientation (translation only). The path is a chain of
     /// [`Segment2`] on `plane`, as [`Kernel::sweep`] takes it: from the

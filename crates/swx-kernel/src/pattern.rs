@@ -181,6 +181,28 @@ pub(crate) fn circular_angles(
     Ok((axis.origin, dir, angles))
 }
 
+/// As [`circular_angles`], for a circular pattern with the midplane option
+/// ([`Kernel::pattern_circular_midplane`], M6-01f): the same step, but copy
+/// i turns by `k·step` with `k = i − ⌊(count − 1)/2⌋`. So copy
+/// `⌊(count − 1)/2⌋` is the original (angle 0), the copies spread on both
+/// sides of it, and with an even count the extra copy is on the positive
+/// side. The same inputs are `InvalidInput` as for [`circular_angles`].
+///
+/// [`Kernel::pattern_circular_midplane`]: crate::Kernel::pattern_circular_midplane
+#[cfg_attr(not(feature = "occt"), allow(dead_code))]
+pub(crate) fn circular_angles_midplane(
+    axis: Axis,
+    count: usize,
+    total_angle: f64,
+) -> Result<(Point3, [f64; 3], Vec<f64>), KernelError> {
+    let (origin, dir, angles) = circular_angles(axis, count, total_angle)?;
+    // `angles[1]` is exactly `1.0 * step`; a count of 1 has no step.
+    let step = angles.get(1).copied().unwrap_or(0.0);
+    let first = -(((count - 1) / 2) as f64);
+    let angles = (0..count).map(|i| (i as f64 + first) * step).collect();
+    Ok((origin, dir, angles))
+}
+
 /// Arc length of one path edge: its length for a line, `radius · |sweep|`
 /// for an arc (the arc-length formula `s = rθ`; e.g. Stewart, *Calculus*,
 /// §10.2).
@@ -517,6 +539,67 @@ mod tests {
             circular_angles(
                 Axis {
                     origin: [f64::INFINITY, 0.0, 0.0],
+                    ..Z_AXIS
+                },
+                3,
+                PI,
+            ),
+        ];
+        for (n, r) in bad.into_iter().enumerate() {
+            assert!(is_invalid(r), "case {n}");
+        }
+    }
+
+    fn midplane_angles(count: usize, total: f64) -> Vec<f64> {
+        circular_angles_midplane(Z_AXIS, count, total).unwrap().2
+    }
+
+    fn assert_close(actual: &[f64], expected: &[f64]) {
+        assert_eq!(actual.len(), expected.len());
+        for (a, e) in actual.iter().zip(expected) {
+            assert!(
+                (a - e).abs() <= 1e-15,
+                "expected {expected:?}, got {actual:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn circular_midplane_centers_partial_and_full_turns() {
+        let q = FRAC_PI_2;
+        assert_close(&midplane_angles(1, q), &[0.0]);
+        assert_close(&midplane_angles(2, q), &[0.0, q]);
+        assert_close(&midplane_angles(3, q), &[-q / 2.0, 0.0, q / 2.0]);
+        assert_close(
+            &midplane_angles(4, q),
+            &[-PI / 6.0, 0.0, PI / 6.0, PI / 3.0],
+        );
+        assert_close(&midplane_angles(1, TAU), &[0.0]);
+        assert_close(&midplane_angles(2, TAU), &[0.0, PI]);
+        assert_close(&midplane_angles(3, TAU), &[-TAU / 3.0, 0.0, TAU / 3.0]);
+        assert_close(&midplane_angles(4, TAU), &[-FRAC_PI_2, 0.0, FRAC_PI_2, PI]);
+        let six = midplane_angles(6, TAU);
+        assert!((six[0] + 2.0 * PI / 3.0).abs() <= 1e-15 && (six[5] - PI).abs() <= 1e-15);
+    }
+
+    #[test]
+    fn circular_midplane_rejects_what_circular_rejects() {
+        let bad = [
+            circular_angles_midplane(Z_AXIS, 0, TAU),
+            circular_angles_midplane(Z_AXIS, 3, 0.0),
+            circular_angles_midplane(Z_AXIS, 3, 7.0),
+            circular_angles_midplane(Z_AXIS, 3, f64::NAN),
+            circular_angles_midplane(
+                Axis {
+                    dir: [0.0; 3],
+                    ..Z_AXIS
+                },
+                3,
+                PI,
+            ),
+            circular_angles_midplane(
+                Axis {
+                    origin: [f64::NAN, 0.0, 0.0],
                     ..Z_AXIS
                 },
                 3,
