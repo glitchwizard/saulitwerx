@@ -776,6 +776,28 @@ pub trait Kernel {
         total_angle: f64,
     ) -> Result<Vec<Self::Shape>, KernelError>;
 
+    /// `count` copies of `s` turned about `axis` (right-hand rule), given the
+    /// angle `step` between neighboring copies instead of the total angle
+    /// (M6-01h). Copy i turns by `k·step`, with `k = i` without `midplane`
+    /// and `k = i − ⌊(count − 1)/2⌋` with it. So `s` itself (k = 0) is
+    /// always one of the copies; with `midplane` and an even count the extra
+    /// copy is on the positive side, and a negative `step` turns the other
+    /// way. A count of 1 gives `s` alone. `s` is unchanged.
+    ///
+    /// A count of 0, a `step` that is zero or not finite,
+    /// `(count − 1)·|step|` at or above 2π − 1e-12 (two copies would land
+    /// on the same angle), or a bad axis (as in
+    /// [`Kernel::pattern_circular`]) is [`KernelError::InvalidInput`],
+    /// checked before the backend.
+    fn pattern_circular_step(
+        &self,
+        s: &Self::Shape,
+        axis: Axis,
+        count: usize,
+        step: f64,
+        midplane: bool,
+    ) -> Result<Vec<Self::Shape>, KernelError>;
+
     /// `count` copies of `s` spaced equally along a planar path, each keeping
     /// `s`'s orientation (translation only). The path is a chain of
     /// [`Segment2`] on `plane`, as [`Kernel::sweep`] takes it: from the
