@@ -15,7 +15,7 @@ use crate::mass::{check_density, scaled};
 use crate::measure::{nearest_on_line, unit};
 use crate::pattern::{
     circular_angles, path_aligned_placements, path_offsets, prepare_mirror, rectangular_offsets,
-    rectangular_offsets_dirs, PatternDirection,
+    rectangular_offsets_dirs, rectangular_offsets_skip, PatternDirection,
 };
 use crate::profile::{
     check_revolve_profile, check_sweep_bends, prepare_face, prepare_path, prepare_revolve,
@@ -1182,6 +1182,23 @@ impl Kernel for OcctKernel {
                 ffi::transform(&s.0, Transform::Translate { offset })
                     .map(OcctShape)
                     .ok_or_else(|| backend("pattern_rectangular_dirs"))
+            })
+            .collect()
+    }
+
+    fn pattern_rectangular_skip(
+        &self,
+        s: &OcctShape,
+        d1: PatternDirection,
+        d2: Option<PatternDirection>,
+        skip: &[(usize, usize)],
+    ) -> Result<Vec<OcctShape>, KernelError> {
+        rectangular_offsets_skip(d1, d2, skip)?
+            .into_iter()
+            .map(|offset| {
+                ffi::transform(&s.0, Transform::Translate { offset })
+                    .map(OcctShape)
+                    .ok_or_else(|| backend("pattern_rectangular_skip"))
             })
             .collect()
     }
@@ -5960,6 +5977,110 @@ mod tests {
                 Err(KernelError::InvalidInput(_))
             ));
         }
+    }
+
+    /// The bounding-box minimum of each shape, in order.
+    fn mins(shapes: &[OcctShape]) -> Vec<[f64; 3]> {
+        shapes
+            .iter()
+            .map(|c| K.bounding_box(c).unwrap().min)
+            .collect()
+    }
+
+    /// M6-01g case 1: a 3 × 2 grid without copies (1, 0) and (2, 1).
+    #[test]
+    fn rectangular_pattern_skip_two_copies() {
+        let b = box_10x5x2();
+        let d1 = pattern_dir([1.0, 0.0, 0.0], 3, 15.0, false);
+        let d2 = Some(pattern_dir([0.0, 1.0, 0.0], 2, 8.0, false));
+        let copies = K
+            .pattern_rectangular_skip(&b, d1, d2, &[(1, 0), (2, 1)])
+            .unwrap();
+        assert_eq!(copies.len(), 4);
+        for c in &copies {
+            assert_volume(K.volume(c).unwrap(), 100.0);
+        }
+        let expected = [
+            [0.0, 0.0, 0.0],
+            [0.0, 8.0, 0.0],
+            [15.0, 8.0, 0.0],
+            [30.0, 0.0, 0.0],
+        ];
+        for (got, want) in mins(&copies).into_iter().zip(expected) {
+            assert_point(got, want);
+        }
+        let joined = K
+            .combine(BooleanOp::Union, &copies[0], &copies[1..])
+            .unwrap();
+        assert_volume(K.volume(&joined).unwrap(), 400.0);
+        assert_eq!(K.body_count(&joined).unwrap(), 4);
+        // An empty skip is exactly `pattern_rectangular_dirs`.
+        let all = K.pattern_rectangular_dirs(&b, d1, d2).unwrap();
+        let none = K.pattern_rectangular_skip(&b, d1, d2, &[]).unwrap();
+        assert_eq!(all.len(), 6);
+        assert_eq!(none.len(), 6);
+        for (a, n) in all.iter().zip(&none) {
+            let (ba, bn) = (K.bounding_box(a).unwrap(), K.bounding_box(n).unwrap());
+            for k in 0..3 {
+                assert!((ba.min[k] - bn.min[k]).abs() <= 1e-9, "{ba:?} vs {bn:?}");
+                assert!((ba.max[k] - bn.max[k]).abs() <= 1e-9, "{ba:?} vs {bn:?}");
+            }
+        }
+        // The input is unchanged.
+        assert_point(K.bounding_box(&b).unwrap().min, [0.0; 3]);
+    }
+
+    /// M6-01g case 2: with midplane the original is copy (1, 0), so copy
+    /// (0, 0) can be skipped.
+    #[test]
+    fn rectangular_pattern_skip_midplane_first_copy() {
+        let b = box_10x5x2();
+        let d1 = pattern_dir([1.0, 0.0, 0.0], 3, 15.0, true);
+        let copies = K.pattern_rectangular_skip(&b, d1, None, &[(0, 0)]).unwrap();
+        assert_eq!(copies.len(), 2);
+        let m = mins(&copies);
+        assert!((m[0][0] - 0.0).abs() <= 1e-6, "{m:?}");
+        assert!((m[1][0] - 15.0).abs() <= 1e-6, "{m:?}");
+    }
+
+    /// M6-01g case 3: naming a copy twice is the same as naming it once.
+    #[test]
+    fn rectangular_pattern_skip_duplicate_is_ignored() {
+        let b = box_10x5x2();
+        let d1 = pattern_dir([1.0, 0.0, 0.0], 3, 15.0, false);
+        let d2 = Some(pattern_dir([0.0, 1.0, 0.0], 2, 8.0, false));
+        let twice = K
+            .pattern_rectangular_skip(&b, d1, d2, &[(1, 0), (1, 0)])
+            .unwrap();
+        let once = K.pattern_rectangular_skip(&b, d1, d2, &[(1, 0)]).unwrap();
+        assert_eq!(twice.len(), 5);
+        assert_eq!(once.len(), 5);
+        for (t, o) in twice.iter().zip(&once) {
+            let (bt, bo) = (K.bounding_box(t).unwrap(), K.bounding_box(o).unwrap());
+            for k in 0..3 {
+                assert!((bt.min[k] - bo.min[k]).abs() <= 1e-9, "{bt:?} vs {bo:?}");
+                assert!((bt.max[k] - bo.max[k]).abs() <= 1e-9, "{bt:?} vs {bo:?}");
+            }
+        }
+    }
+
+    /// M6-01g case 4: skipping the original or a copy outside the grid.
+    #[test]
+    fn rectangular_pattern_skip_rejects_original_and_out_of_range() {
+        let b = box_10x5x2();
+        let d1 = pattern_dir([1.0, 0.0, 0.0], 3, 15.0, false);
+        let d2 = Some(pattern_dir([0.0, 1.0, 0.0], 2, 8.0, false));
+        for skip in [(0, 0), (3, 0), (0, 2)] {
+            assert!(matches!(
+                K.pattern_rectangular_skip(&b, d1, d2, &[skip]),
+                Err(KernelError::InvalidInput(_))
+            ));
+        }
+        let mid = pattern_dir([1.0, 0.0, 0.0], 3, 15.0, true);
+        assert!(matches!(
+            K.pattern_rectangular_skip(&b, mid, None, &[(1, 0)]),
+            Err(KernelError::InvalidInput(_))
+        ));
     }
 
     /// `Line (0,0)→(30,0)` then a quarter arc centered (30,10), radius 10,

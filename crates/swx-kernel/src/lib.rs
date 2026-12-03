@@ -718,6 +718,26 @@ pub trait Kernel {
         d2: Option<PatternDirection>,
     ) -> Result<Vec<Self::Shape>, KernelError>;
 
+    /// As [`Kernel::pattern_rectangular_dirs`], without the copies named in
+    /// `skip` (M6-01g). Copy (i, j) is the copy `pattern_rectangular_dirs`
+    /// puts at row-major index `i·count2 + j` (`count2 = 1` without `d2`);
+    /// the result is that list without the skipped copies, in the same
+    /// order. Naming a copy twice is the same as naming it once, and an
+    /// empty `skip` gives exactly `pattern_rectangular_dirs`. `s` is
+    /// unchanged.
+    ///
+    /// Everything [`Kernel::pattern_rectangular_dirs`] rejects, a skipped
+    /// copy with `i ≥ count1` or `j ≥ count2`, and skipping the original's
+    /// copy (the one with k1 = k2 = 0, see [`PatternDirection`]) are
+    /// [`KernelError::InvalidInput`], checked before the backend.
+    fn pattern_rectangular_skip(
+        &self,
+        s: &Self::Shape,
+        d1: PatternDirection,
+        d2: Option<PatternDirection>,
+        skip: &[(usize, usize)],
+    ) -> Result<Vec<Self::Shape>, KernelError>;
+
     /// `count` copies of `s` turned about `axis` (right-hand rule). When
     /// `total_angle` is a full turn (2π within 1e-12), copy k turns by
     /// `k·total_angle/count`, spacing the copies evenly around the circle.
