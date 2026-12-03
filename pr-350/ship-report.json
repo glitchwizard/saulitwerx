@@ -1,0 +1,109 @@
+{
+  "active_task": null,
+  "artifacts": [
+    {
+      "description": "feat(kernel): circular pattern of bodies by the angle between copies (M6-01h)",
+      "ref": "66f38fb",
+      "task_id": "m6-01h",
+      "type": "commit"
+    }
+  ],
+  "checks": [
+    {
+      "name": "cargo fmt",
+      "passed": true,
+      "required": true,
+      "task_id": "m6-01h",
+      "type": "lint",
+      "verified": true
+    },
+    {
+      "name": "cargo clippy",
+      "passed": true,
+      "required": true,
+      "task_id": "m6-01h",
+      "type": "lint",
+      "verified": true
+    },
+    {
+      "name": "cargo test",
+      "passed": true,
+      "required": true,
+      "task_id": "m6-01h",
+      "type": "test",
+      "verified": true
+    },
+    {
+      "name": "swx-kernel occt clippy",
+      "passed": true,
+      "required": true,
+      "task_id": "m6-01h",
+      "type": "lint",
+      "verified": true
+    },
+    {
+      "name": "swx-kernel occt test",
+      "passed": true,
+      "required": true,
+      "task_id": "m6-01h",
+      "type": "test",
+      "verified": true
+    },
+    {
+      "name": "swx-qa occt clippy",
+      "passed": true,
+      "required": true,
+      "task_id": "m6-01h",
+      "type": "lint",
+      "verified": true
+    },
+    {
+      "name": "swx-qa occt test",
+      "passed": true,
+      "required": true,
+      "task_id": "m6-01h",
+      "type": "test",
+      "verified": true
+    }
+  ],
+  "objective": {
+    "acceptance_criteria": [
+      "`fn pattern_circular_step(&self, s: &Self::Shape, axis: Axis, count: usize, step: f64, midplane: bool) -> Result<Vec<Self::Shape>, KernelError>` on `Kernel`, documented with the rule above. Count 1 gives `s` alone. `s` is unchanged. `pattern_circular` and `pattern_circular_midplane` keep their signatures and behavior, and their existing tests are unchanged.",
+      "`KernelError::InvalidInput`, checked before the backend: count 0, a `step` that is zero or not finite, `(count − 1)·|step|` at or above 2π − 1e-12, or a bad axis (the same axis checks as `pattern_circular`).",
+      "With `--features occt` (copy positions from bounding-box centers; tolerance 1e-6 on coordinates and 1e-9 relative on volumes): 1. The first case above: 3 copies at the base centers listed, in that order, each of volume 20π. 2. The second case above: 3 copies at the base centers listed, in that order. 3. The third case above: 4 copies at the base centers listed, in that order. 4. Count 0, step 0, step NaN, count 5 with step π/2 ((count − 1)·step = 2π), and an axis with direction (0, 0, 0) each return `InvalidInput`.",
+      "Any new `unsafe` is in `swx-kernel::ffi`, with a comment; any new or changed shim function catches all C++ exceptions, as the others do.",
+      "`cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace` pass, and CI's `swx-kernel (occt)` job passes.",
+      "QA report (FACTORY §6b) posted on the PR."
+    ],
+    "completed_at": "2026-12-03T10:39:06.126011707+00:00",
+    "constraints": [],
+    "created_at": "2026-12-03T10:38:31.718733258+00:00",
+    "description": "M6-01h: swx-kernel: circular pattern of bodies by the angle between copies",
+    "project_id": "saulitwerx",
+    "scope": "",
+    "status": "completed"
+  },
+  "project_id": "saulitwerx",
+  "recent_actions": [],
+  "task_list": [
+    {
+      "actions_count": 0,
+      "artifacts_count": 1,
+      "checks_count": 7,
+      "estimate": "small",
+      "id": "m6-01h",
+      "status": "completed",
+      "title": "Implement and verify Kernel::pattern_circular_step (#347, PR #350)",
+      "type": "implement"
+    }
+  ],
+  "tasks": {
+    "active": 0,
+    "blocked": 0,
+    "completed": 1,
+    "planned": 0,
+    "skipped": 0,
+    "total": 1
+  },
+  "think_refs": []
+}
