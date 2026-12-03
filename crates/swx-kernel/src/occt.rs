@@ -15,6 +15,7 @@ use crate::mass::{check_density, scaled};
 use crate::measure::{nearest_on_line, unit};
 use crate::pattern::{
     circular_angles, path_aligned_placements, path_offsets, prepare_mirror, rectangular_offsets,
+    rectangular_offsets_dirs, PatternDirection,
 };
 use crate::profile::{
     check_revolve_profile, check_sweep_bends, prepare_face, prepare_path, prepare_revolve,
@@ -1165,6 +1166,22 @@ impl Kernel for OcctKernel {
                 ffi::transform(&s.0, Transform::Translate { offset })
                     .map(OcctShape)
                     .ok_or_else(|| backend("pattern_rectangular"))
+            })
+            .collect()
+    }
+
+    fn pattern_rectangular_dirs(
+        &self,
+        s: &OcctShape,
+        d1: PatternDirection,
+        d2: Option<PatternDirection>,
+    ) -> Result<Vec<OcctShape>, KernelError> {
+        rectangular_offsets_dirs(d1, d2)?
+            .into_iter()
+            .map(|offset| {
+                ffi::transform(&s.0, Transform::Translate { offset })
+                    .map(OcctShape)
+                    .ok_or_else(|| backend("pattern_rectangular_dirs"))
             })
             .collect()
     }
@@ -5750,6 +5767,102 @@ mod tests {
             K.mirror(&b, &plane),
             Err(KernelError::InvalidInput(_))
         ));
+    }
+
+    fn pattern_dir(dir: [f64; 3], count: usize, spacing: f64, midplane: bool) -> PatternDirection {
+        PatternDirection {
+            dir,
+            count,
+            spacing,
+            midplane,
+        }
+    }
+
+    /// M6-01e case 1: 3 × 4 copies with midplane in both directions.
+    #[test]
+    fn rectangular_pattern_midplane_both_directions() {
+        let b = box_10x5x2();
+        let copies = K
+            .pattern_rectangular_dirs(
+                &b,
+                pattern_dir([1.0, 0.0, 0.0], 3, 15.0, true),
+                Some(pattern_dir([0.0, 1.0, 0.0], 4, 8.0, true)),
+            )
+            .unwrap();
+        assert_eq!(copies.len(), 12);
+        for c in &copies {
+            assert_volume(K.volume(c).unwrap(), 100.0);
+        }
+        // Row-major: copy (i, j) is at index i * 4 + j.
+        let min = |i: usize, j: usize| K.bounding_box(&copies[i * 4 + j]).unwrap().min;
+        assert_point(min(0, 0), [-15.0, -8.0, 0.0]);
+        assert_point(min(1, 1), [0.0, 0.0, 0.0]);
+        assert_point(min(2, 3), [15.0, 16.0, 0.0]);
+        let joined = K
+            .combine(BooleanOp::Union, &copies[0], &copies[1..])
+            .unwrap();
+        assert_volume(K.volume(&joined).unwrap(), 1200.0);
+        assert_eq!(K.body_count(&joined).unwrap(), 12);
+        // The input is unchanged.
+        assert_point(K.bounding_box(&b).unwrap().min, [0.0; 3]);
+    }
+
+    /// M6-01e case 2: an even count with midplane puts the extra copy on the
+    /// positive side.
+    #[test]
+    fn rectangular_pattern_midplane_even_count() {
+        let b = box_10x5x2();
+        let copies = K
+            .pattern_rectangular_dirs(&b, pattern_dir([1.0, 0.0, 0.0], 2, 15.0, true), None)
+            .unwrap();
+        assert_eq!(copies.len(), 2);
+        assert_point(K.bounding_box(&copies[0]).unwrap().min, [0.0; 3]);
+        assert_point(K.bounding_box(&copies[1]).unwrap().min, [15.0, 0.0, 0.0]);
+    }
+
+    /// M6-01e case 3: without midplane, the same copies as
+    /// `pattern_rectangular`.
+    #[test]
+    fn rectangular_pattern_dirs_without_midplane_match_pattern_rectangular() {
+        let b = box_10x5x2();
+        let (x, y) = ([1.0, 0.0, 0.0], [0.0, 1.0, 0.0]);
+        let old = K
+            .pattern_rectangular(&b, x, 3, 15.0, Some((y, 2, 8.0)))
+            .unwrap();
+        let new = K
+            .pattern_rectangular_dirs(
+                &b,
+                pattern_dir(x, 3, 15.0, false),
+                Some(pattern_dir(y, 2, 8.0, false)),
+            )
+            .unwrap();
+        assert_eq!(new.len(), 6);
+        assert_eq!(old.len(), 6);
+        for (a, n) in old.iter().zip(&new) {
+            let (ba, bn) = (K.bounding_box(a).unwrap(), K.bounding_box(n).unwrap());
+            for k in 0..3 {
+                assert!((ba.min[k] - bn.min[k]).abs() <= 1e-9, "{ba:?} vs {bn:?}");
+                assert!((ba.max[k] - bn.max[k]).abs() <= 1e-9, "{ba:?} vs {bn:?}");
+            }
+        }
+    }
+
+    /// M6-01e case 4: bad input in the second direction.
+    #[test]
+    fn rectangular_pattern_dirs_reject_bad_second_direction() {
+        let b = box_10x5x2();
+        let d1 = pattern_dir([1.0, 0.0, 0.0], 3, 15.0, true);
+        let y = [0.0, 1.0, 0.0];
+        for d2 in [
+            pattern_dir(y, 0, 8.0, true),
+            pattern_dir(y, 2, f64::NAN, true),
+            pattern_dir([0.0; 3], 2, 8.0, true),
+        ] {
+            assert!(matches!(
+                K.pattern_rectangular_dirs(&b, d1, Some(d2)),
+                Err(KernelError::InvalidInput(_))
+            ));
+        }
     }
 
     /// `Line (0,0)→(30,0)` then a quarter arc centered (30,10), radius 10,

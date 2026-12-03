@@ -44,6 +44,7 @@ pub use measure::{Circle, Distance};
 pub use mesh::Mesh;
 #[cfg(feature = "occt")]
 pub use occt::{OcctKernel, OcctShape};
+pub use pattern::PatternDirection;
 pub use profile::{
     Axis, Extent, ProfileLoop, Segment2, ThroughDirection, Workplane, LOOP_GAP_TOLERANCE,
     PERPENDICULAR_TOLERANCE, REVOLVE_AXIS_TOLERANCE,
@@ -694,6 +695,27 @@ pub trait Kernel {
         count1: usize,
         spacing1: f64,
         dir2: Option<([f64; 3], usize, f64)>,
+    ) -> Result<Vec<Self::Shape>, KernelError>;
+
+    /// As [`Kernel::pattern_rectangular`], with a midplane option per
+    /// direction: `count1 × count2` copies of `s` (`count2 = 1` without
+    /// `d2`), in row-major order (i outer, j inner). Copy (i, j) is `s`
+    /// translated by `k1·spacing1·d̂1 + k2·spacing2·d̂2`, with `d̂` the
+    /// normalized directions and, in a direction with count c, `k = i`
+    /// without midplane and `k = i − ⌊(c − 1)/2⌋` with midplane. So `s`
+    /// itself (k = 0) is always one of the copies; with midplane the copies
+    /// spread on both sides of it, and with an even count the extra copy is
+    /// on the positive side. Without midplane in either direction this is
+    /// exactly [`Kernel::pattern_rectangular`]. `s` is unchanged.
+    ///
+    /// A count of 0, a non-finite spacing, or a zero or non-finite direction,
+    /// in either direction, is [`KernelError::InvalidInput`], checked before
+    /// the backend.
+    fn pattern_rectangular_dirs(
+        &self,
+        s: &Self::Shape,
+        d1: PatternDirection,
+        d2: Option<PatternDirection>,
     ) -> Result<Vec<Self::Shape>, KernelError>;
 
     /// `count` copies of `s` turned about `axis` (right-hand rule). When
