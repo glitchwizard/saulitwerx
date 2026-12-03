@@ -1,0 +1,109 @@
+{
+  "active_task": null,
+  "artifacts": [
+    {
+      "description": "feat(kernel): circular pattern with a midplane option (M6-01f)",
+      "ref": "406b7c2",
+      "task_id": "m6-01f",
+      "type": "commit"
+    }
+  ],
+  "checks": [
+    {
+      "name": "cargo fmt --all --check",
+      "passed": true,
+      "required": true,
+      "task_id": "m6-01f",
+      "type": "lint",
+      "verified": true
+    },
+    {
+      "name": "cargo clippy --workspace --all-targets -- -D warnings",
+      "passed": true,
+      "required": true,
+      "task_id": "m6-01f",
+      "type": "lint",
+      "verified": true
+    },
+    {
+      "name": "cargo test --workspace",
+      "passed": true,
+      "required": true,
+      "task_id": "m6-01f",
+      "type": "test",
+      "verified": true
+    },
+    {
+      "name": "cargo clippy -p swx-kernel --all-targets --features occt -- -D warnings",
+      "passed": true,
+      "required": true,
+      "task_id": "m6-01f",
+      "type": "lint",
+      "verified": true
+    },
+    {
+      "name": "cargo test -p swx-kernel --features occt",
+      "passed": true,
+      "required": true,
+      "task_id": "m6-01f",
+      "type": "test",
+      "verified": true
+    },
+    {
+      "name": "cargo clippy -p swx-qa --all-targets --features occt -- -D warnings",
+      "passed": true,
+      "required": true,
+      "task_id": "m6-01f",
+      "type": "lint",
+      "verified": true
+    },
+    {
+      "name": "cargo test -p swx-qa --features occt",
+      "passed": true,
+      "required": true,
+      "task_id": "m6-01f",
+      "type": "test",
+      "verified": true
+    }
+  ],
+  "objective": {
+    "acceptance_criteria": [
+      "`fn pattern_circular_midplane(&self, s: &Self::Shape, axis: Axis, count: usize, total_angle: f64) -> Result<Vec<Self::Shape>, KernelError>` on `Kernel`, documented with the placement rule above. Count 1 gives `s` alone. `s` is unchanged. `pattern_circular` keeps its signature and behavior, and its existing tests are unchanged.",
+      "`KernelError::InvalidInput`, checked before the backend with the same checks as `pattern_circular`: count 0, a `total_angle` that is not finite, ≤ 0 or above 2π, or a bad axis (as in `revolve`).",
+      "With `--features occt` (copy positions from bounding-box centers; tolerance 1e-6 on coordinates and 1e-9 relative on volumes): 1. Count 3, total π/2: 3 copies at the base centers listed above, each of volume 20π. 2. Count 4, total π/2: copies 0 and 3 at the positions listed above. 3. Count 6, total 2π: copy 0 at (−10, −17.3205081, 0), and the six base centers match those of `pattern_circular` with count 6, total 2π, as a set. 4. Count 0, total angle 0, total angle 7 and an axis with direction (0, 0, 0) each return `InvalidInput`.",
+      "Any new `unsafe` is in `swx-kernel::ffi`, with a comment; any new or changed shim function catches all C++ exceptions, as the others do.",
+      "`cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace` pass, and CI's `swx-kernel (occt)` job passes.",
+      "QA report (FACTORY §6b) posted on the PR."
+    ],
+    "completed_at": "2026-12-03T08:28:16.705939164+00:00",
+    "constraints": [],
+    "created_at": "2026-12-03T08:27:45.924031755+00:00",
+    "description": "M6-01f: swx-kernel: circular pattern of bodies with a midplane option",
+    "project_id": "saulitwerx",
+    "scope": "",
+    "status": "completed"
+  },
+  "project_id": "saulitwerx",
+  "recent_actions": [],
+  "task_list": [
+    {
+      "actions_count": 0,
+      "artifacts_count": 1,
+      "checks_count": 7,
+      "estimate": "small",
+      "id": "m6-01f",
+      "status": "completed",
+      "title": "Circular pattern with midplane (PR #345)",
+      "type": "implement"
+    }
+  ],
+  "tasks": {
+    "active": 0,
+    "blocked": 0,
+    "completed": 1,
+    "planned": 0,
+    "skipped": 0,
+    "total": 1
+  },
+  "think_refs": []
+}
