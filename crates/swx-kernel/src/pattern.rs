@@ -1,14 +1,16 @@
 //! Input checks and copy placements for [`Kernel::mirror`],
 //! [`Kernel::pattern_rectangular`], [`Kernel::pattern_circular`] (M6-01a),
-//! [`Kernel::pattern_path`] (M6-01b) and [`Kernel::pattern_path_aligned`]
-//! (M6-01c). Plain functions, so they are tested without OCCT; the backend
-//! only applies the resulting rigid transforms.
+//! [`Kernel::pattern_path`] (M6-01b), [`Kernel::pattern_path_aligned`]
+//! (M6-01c) and [`Kernel::pattern_rectangular_dirs`] (M6-01e). Plain
+//! functions, so they are tested without OCCT; the backend only applies the
+//! resulting rigid transforms.
 //!
 //! [`Kernel::mirror`]: crate::Kernel::mirror
 //! [`Kernel::pattern_rectangular`]: crate::Kernel::pattern_rectangular
 //! [`Kernel::pattern_circular`]: crate::Kernel::pattern_circular
 //! [`Kernel::pattern_path`]: crate::Kernel::pattern_path
 //! [`Kernel::pattern_path_aligned`]: crate::Kernel::pattern_path_aligned
+//! [`Kernel::pattern_rectangular_dirs`]: crate::Kernel::pattern_rectangular_dirs
 
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
@@ -45,6 +47,42 @@ pub(crate) fn prepare_mirror(plane: &Workplane) -> Result<(Point3, [f64; 3]), Ke
     Ok((plane.origin, normal))
 }
 
+/// One direction of a rectangular pattern
+/// ([`Kernel::pattern_rectangular_dirs`]).
+///
+/// In a direction with `count` c and `spacing` p, copy i (0-based) sits at
+/// offset `k·p` along the normalized `dir`, where `k = i` without
+/// `midplane` and `k = i − ⌊(c − 1)/2⌋` with it. So the original (k = 0) is
+/// always one of the copies; with `midplane` the copies spread on both
+/// sides of it, and with an even count the extra copy is on the positive
+/// side.
+///
+/// [`Kernel::pattern_rectangular_dirs`]: crate::Kernel::pattern_rectangular_dirs
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PatternDirection {
+    /// Direction of the row. Normalized before use; zero or non-finite is
+    /// invalid.
+    pub dir: [f64; 3],
+    /// Number of copies in this direction, the original included; at least 1.
+    pub count: usize,
+    /// Distance between neighboring copies; must be finite. A negative
+    /// spacing runs the row against `dir`.
+    pub spacing: f64,
+    /// Spread the copies on both sides of the original instead of only on
+    /// its positive side.
+    pub midplane: bool,
+}
+
+/// The step index `k` of copy 0 in a direction: `−⌊(count − 1)/2⌋` with
+/// `midplane`, else 0. Copy i then has `k = i + first_step`.
+pub(crate) fn first_step(count: usize, midplane: bool) -> f64 {
+    if midplane {
+        -(((count.saturating_sub(1)) / 2) as f64)
+    } else {
+        0.0
+    }
+}
+
 /// The translation of each copy of a rectangular pattern, in row-major
 /// order (i outer, j inner): copy (i, j) moves by
 /// `i·spacing1·d̂1 + j·spacing2·d̂2`, with `d̂` the normalized directions and
@@ -59,23 +97,50 @@ pub(crate) fn rectangular_offsets(
     spacing1: f64,
     dir2: Option<([f64; 3], usize, f64)>,
 ) -> Result<Vec<[f64; 3]>, KernelError> {
-    let d1 = normalized("pattern direction 1", dir1)?;
-    check_count("pattern count 1", count1)?;
-    check_spacing("pattern spacing 1", spacing1)?;
-    let (d2, count2, spacing2) = match dir2 {
-        Some((dir, count, spacing)) => {
-            let d = normalized("pattern direction 2", dir)?;
-            check_count("pattern count 2", count)?;
-            check_spacing("pattern spacing 2", spacing)?;
-            (d, count, spacing)
-        }
-        None => ([0.0; 3], 1, 0.0),
+    let plain = |dir, count, spacing| PatternDirection {
+        dir,
+        count,
+        spacing,
+        midplane: false,
     };
-    let mut offsets = Vec::with_capacity(count1.saturating_mul(count2));
-    for i in 0..count1 {
+    rectangular_offsets_dirs(
+        plain(dir1, count1, spacing1),
+        dir2.map(|(dir, count, spacing)| plain(dir, count, spacing)),
+    )
+}
+
+/// The translation of each copy of a rectangular pattern with a midplane
+/// option per direction, in row-major order (i outer, j inner): copy (i, j)
+/// moves by `k1·p1·d̂1 + k2·p2·d̂2`, with `k` as [`PatternDirection`]
+/// describes, `d̂` the normalized directions and `count2 = 1, p2 = 0`
+/// without `d2`.
+///
+/// A count of 0, a non-finite spacing, or a zero or non-finite direction, in
+/// either direction, is `InvalidInput`.
+#[cfg_attr(not(feature = "occt"), allow(dead_code))]
+pub(crate) fn rectangular_offsets_dirs(
+    d1: PatternDirection,
+    d2: Option<PatternDirection>,
+) -> Result<Vec<[f64; 3]>, KernelError> {
+    let u1 = normalized("pattern direction 1", d1.dir)?;
+    check_count("pattern count 1", d1.count)?;
+    check_spacing("pattern spacing 1", d1.spacing)?;
+    let (u2, count2, spacing2, k2) = match d2 {
+        Some(d) => {
+            let u = normalized("pattern direction 2", d.dir)?;
+            check_count("pattern count 2", d.count)?;
+            check_spacing("pattern spacing 2", d.spacing)?;
+            (u, d.count, d.spacing, first_step(d.count, d.midplane))
+        }
+        None => ([0.0; 3], 1, 0.0, 0.0),
+    };
+    let k1 = first_step(d1.count, d1.midplane);
+    let mut offsets = Vec::with_capacity(d1.count.saturating_mul(count2));
+    for i in 0..d1.count {
         for j in 0..count2 {
-            let (a, b) = (i as f64 * spacing1, j as f64 * spacing2);
-            offsets.push([0, 1, 2].map(|k| a * d1[k] + b * d2[k]));
+            let a = (i as f64 + k1) * d1.spacing;
+            let b = (j as f64 + k2) * spacing2;
+            offsets.push([0, 1, 2].map(|k| a * u1[k] + b * u2[k]));
         }
     }
     Ok(offsets)
@@ -309,6 +374,78 @@ mod tests {
         );
         let single = rectangular_offsets(X, 2, -5.0, None).unwrap();
         assert_eq!(single, vec![[0.0; 3], [-5.0, 0.0, 0.0]]);
+    }
+
+    fn pd(dir: [f64; 3], count: usize, spacing: f64, midplane: bool) -> PatternDirection {
+        PatternDirection {
+            dir,
+            count,
+            spacing,
+            midplane,
+        }
+    }
+
+    #[test]
+    fn first_step_spreads_midplane_copies_around_the_original() {
+        let ks = |c: usize, m: bool| {
+            (0..c)
+                .map(|i| i as f64 + first_step(c, m))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(ks(1, false), vec![0.0]);
+        assert_eq!(ks(4, false), vec![0.0, 1.0, 2.0, 3.0]);
+        assert_eq!(ks(1, true), vec![0.0]);
+        assert_eq!(ks(2, true), vec![0.0, 1.0]);
+        assert_eq!(ks(3, true), vec![-1.0, 0.0, 1.0]);
+        assert_eq!(ks(4, true), vec![-1.0, 0.0, 1.0, 2.0]);
+    }
+
+    #[test]
+    fn rectangular_dirs_midplane_offsets_are_row_major() {
+        let o = rectangular_offsets_dirs(
+            pd([2.0, 0.0, 0.0], 3, 15.0, true),
+            Some(pd(Y, 4, 8.0, true)),
+        )
+        .unwrap();
+        assert_eq!(o.len(), 12);
+        assert_eq!(o[0], [-15.0, -8.0, 0.0]);
+        assert_eq!(o[1], [-15.0, 0.0, 0.0]);
+        assert_eq!(o[5], [0.0, 0.0, 0.0]);
+        assert_eq!(o[11], [15.0, 16.0, 0.0]);
+        // Midplane in one direction only.
+        let o = rectangular_offsets_dirs(pd(X, 3, 15.0, false), Some(pd(Y, 3, 8.0, true))).unwrap();
+        assert_eq!(o[0], [0.0, -8.0, 0.0]);
+        assert_eq!(o[8], [30.0, 8.0, 0.0]);
+        let o = rectangular_offsets_dirs(pd(X, 2, 15.0, true), None).unwrap();
+        assert_eq!(o, vec![[0.0; 3], [15.0, 0.0, 0.0]]);
+    }
+
+    #[test]
+    fn rectangular_dirs_without_midplane_match_rectangular_offsets() {
+        let a = rectangular_offsets([3.0, 0.0, 0.0], 3, 15.0, Some((Y, 2, 8.0))).unwrap();
+        let b = rectangular_offsets_dirs(
+            pd([3.0, 0.0, 0.0], 3, 15.0, false),
+            Some(pd(Y, 2, 8.0, false)),
+        )
+        .unwrap();
+        assert_eq!(a, b);
+    }
+
+    #[test]
+    fn rectangular_dirs_reject_bad_input_in_either_direction() {
+        let ok = pd(X, 2, 1.0, true);
+        let bad = [
+            rectangular_offsets_dirs(pd(X, 0, 1.0, true), None),
+            rectangular_offsets_dirs(pd(X, 2, f64::NAN, true), None),
+            rectangular_offsets_dirs(pd([0.0; 3], 2, 1.0, true), None),
+            rectangular_offsets_dirs(ok, Some(pd(Y, 0, 1.0, true))),
+            rectangular_offsets_dirs(ok, Some(pd(Y, 2, f64::NAN, true))),
+            rectangular_offsets_dirs(ok, Some(pd([0.0; 3], 2, 1.0, true))),
+            rectangular_offsets_dirs(ok, Some(pd([f64::INFINITY, 0.0, 0.0], 2, 1.0, false))),
+        ];
+        for (n, r) in bad.into_iter().enumerate() {
+            assert!(is_invalid(r), "case {n}");
+        }
     }
 
     #[test]
