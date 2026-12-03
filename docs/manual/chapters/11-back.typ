@@ -144,6 +144,8 @@
     ("Pattern", [Evenly spaced copies of a body, made in one step.]),
     ("Rectangular pattern", [A pattern in a row, or in rows and columns, each copy a set spacing from the last.]),
     ("Circular pattern", [A pattern turned about an axis, spread over a full turn or a set angle.]),
+    ("Midplane pattern", [A rectangular or circular pattern spread on both sides of the original body, so the original is the middle copy.]),
+    ("Step angle", [In a circular pattern, the angle between one copy and the next.]),
     ("Path pattern", [A pattern spread at equal distances along a path of lines and arcs, either keeping the body's direction or turning with the path.]),
     ("Split", [Cutting one body into pieces along a flat plane, with the pieces on each side given back separately.]),
     ("Split plane", [The flat plane a split cuts along. It has no edges: it reaches as far as the body does.]),
@@ -177,6 +179,13 @@
 }
 
 = What's new
+
+== 2026-12-03: centered patterns, gaps in a grid, and spacing by angle
+
+- *New for developers:* center a rectangular or circular pattern on the body you modeled, so it is the middle copy, such as a grid round a center hole or bolt holes either side of a top one (@sec-pattern-options).
+- *New for developers:* leave chosen copies out of a grid, such as a gap in a vent for a label, and space a circular pattern by the angle between copies instead of the total angle.
+- *Pictures:* one grid with and without midplane; a vent grid with a gap; an arc of bolt holes centered on the original.
+- Reference: a new sample, `PatternDirection` and four new pattern calls: `pattern_rectangular_dirs`, `pattern_rectangular_skip`, `pattern_circular_midplane` and `pattern_circular_step`. Help: four new error messages, new common mistakes, and the known limitations updated. Glossary: midplane pattern, step angle. Coming next: skipped copies moved out.
 
 == 2026-12-02: round between faces, and round the top of a rib
 
@@ -439,7 +448,7 @@ These are the next items on the public roadmap. None of them works yet. When one
   [More part features], [Outward and centered shells with walls of different thicknesses; fillets, chamfers, shells, holes, drafts, lofts, sweeps and work features kept in a part's history.],
   [Threads], [Model real screw threads, outside on a shaft or inside a hole, built on the helical sweep.],
   [Lasting references], [A feature built on a face or an edge keeps finding it when earlier features change.],
-  [More patterns], [Patterns and mirrors of features as well as bodies, and patterns that skip copies.],
+  [More patterns], [Patterns and mirrors of features as well as bodies, circular patterns that skip copies, and path patterns with a set spacing.],
   [Split by a face], [Cut a body into pieces with a face of another shape, such as the round side of a cylinder.],
   [Part files], [Save a part with its full history in a document file and open it again, with its cache rebuilt from the history when it is stale.],
   [Desktop app], [A window with a 3D view, a model browser, sketch mode and property panels.],
