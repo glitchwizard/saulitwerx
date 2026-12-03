@@ -1,7 +1,8 @@
 //! Input checks and copy placements for [`Kernel::mirror`],
 //! [`Kernel::pattern_rectangular`], [`Kernel::pattern_circular`] (M6-01a),
 //! [`Kernel::pattern_path`] (M6-01b), [`Kernel::pattern_path_aligned`]
-//! (M6-01c), [`Kernel::pattern_rectangular_dirs`] (M6-01e) and
+//! (M6-01c), [`Kernel::pattern_rectangular_dirs`] (M6-01e),
+//! [`Kernel::pattern_rectangular_skip`] (M6-01g) and
 //! [`Kernel::pattern_circular_step`] (M6-01h). Plain
 //! functions, so they are tested without OCCT; the backend only applies the
 //! resulting rigid transforms.
@@ -12,6 +13,7 @@
 //! [`Kernel::pattern_path`]: crate::Kernel::pattern_path
 //! [`Kernel::pattern_path_aligned`]: crate::Kernel::pattern_path_aligned
 //! [`Kernel::pattern_rectangular_dirs`]: crate::Kernel::pattern_rectangular_dirs
+//! [`Kernel::pattern_rectangular_skip`]: crate::Kernel::pattern_rectangular_skip
 //! [`Kernel::pattern_circular_step`]: crate::Kernel::pattern_circular_step
 
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
@@ -146,6 +148,61 @@ pub(crate) fn rectangular_offsets_dirs(
         }
     }
     Ok(offsets)
+}
+
+/// The index of the original's copy (k = 0) in a direction: `⌊(count − 1)/2⌋`
+/// with `midplane`, else 0.
+fn original_index(count: usize, midplane: bool) -> usize {
+    if midplane {
+        count.saturating_sub(1) / 2
+    } else {
+        0
+    }
+}
+
+/// As [`rectangular_offsets_dirs`], without the copies named in `skip`
+/// ([`Kernel::pattern_rectangular_skip`], M6-01g): copy (i, j) is the offset
+/// at row-major index `i·count2 + j`, and the kept offsets stay in the same
+/// order. Naming a copy twice is the same as naming it once.
+///
+/// Everything [`rectangular_offsets_dirs`] rejects, a skipped copy with
+/// `i ≥ count1` or `j ≥ count2` (`count2 = 1` without `d2`), and skipping the
+/// original's copy (k1 = k2 = 0, see [`PatternDirection`]) are
+/// `InvalidInput`.
+///
+/// [`Kernel::pattern_rectangular_skip`]: crate::Kernel::pattern_rectangular_skip
+#[cfg_attr(not(feature = "occt"), allow(dead_code))]
+pub(crate) fn rectangular_offsets_skip(
+    d1: PatternDirection,
+    d2: Option<PatternDirection>,
+    skip: &[(usize, usize)],
+) -> Result<Vec<[f64; 3]>, KernelError> {
+    let offsets = rectangular_offsets_dirs(d1, d2)?;
+    let count2 = d2.map_or(1, |d| d.count);
+    let original = (
+        original_index(d1.count, d1.midplane),
+        d2.map_or(0, |d| original_index(d.count, d.midplane)),
+    );
+    let mut kept = vec![true; offsets.len()];
+    for &(i, j) in skip {
+        if i >= d1.count || j >= count2 {
+            return Err(invalid(format!(
+                "skipped copy ({i}, {j}) is outside the {} × {count2} pattern",
+                d1.count
+            )));
+        }
+        if (i, j) == original {
+            return Err(invalid(format!(
+                "skipped copy ({i}, {j}) is the original, which can't be skipped"
+            )));
+        }
+        kept[i * count2 + j] = false;
+    }
+    Ok(offsets
+        .into_iter()
+        .zip(kept)
+        .filter_map(|(offset, keep)| keep.then_some(offset))
+        .collect())
 }
 
 /// The axis origin, unit axis direction and rotation angle of each copy of
@@ -505,6 +562,59 @@ mod tests {
             rectangular_offsets_dirs(ok, Some(pd(Y, 2, f64::NAN, true))),
             rectangular_offsets_dirs(ok, Some(pd([0.0; 3], 2, 1.0, true))),
             rectangular_offsets_dirs(ok, Some(pd([f64::INFINITY, 0.0, 0.0], 2, 1.0, false))),
+        ];
+        for (n, r) in bad.into_iter().enumerate() {
+            assert!(is_invalid(r), "case {n}");
+        }
+    }
+
+    #[test]
+    fn rectangular_skip_drops_named_copies_in_row_major_order() {
+        let (d1, d2) = (pd(X, 3, 15.0, false), Some(pd(Y, 2, 8.0, false)));
+        let all = rectangular_offsets_dirs(d1, d2).unwrap();
+        assert_eq!(rectangular_offsets_skip(d1, d2, &[]).unwrap(), all);
+        let o = rectangular_offsets_skip(d1, d2, &[(1, 0), (2, 1)]).unwrap();
+        assert_eq!(
+            o,
+            vec![
+                [0.0, 0.0, 0.0],
+                [0.0, 8.0, 0.0],
+                [15.0, 8.0, 0.0],
+                [30.0, 0.0, 0.0],
+            ]
+        );
+        // A duplicate is the same as naming the copy once.
+        assert_eq!(
+            rectangular_offsets_skip(d1, d2, &[(1, 0), (1, 0)]).unwrap(),
+            rectangular_offsets_skip(d1, d2, &[(1, 0)]).unwrap()
+        );
+        assert_eq!(
+            rectangular_offsets_skip(d1, d2, &[(1, 0)]).unwrap().len(),
+            5
+        );
+        // Midplane: the original is copy (1, 0), so copy (0, 0) may be skipped.
+        let o = rectangular_offsets_skip(pd(X, 3, 15.0, true), None, &[(0, 0)]).unwrap();
+        assert_eq!(o, vec![[0.0; 3], [15.0, 0.0, 0.0]]);
+        // Midplane in direction 2 only: the original is copy (0, 1).
+        let o =
+            rectangular_offsets_skip(pd(X, 2, 15.0, false), Some(pd(Y, 3, 8.0, true)), &[(0, 0)])
+                .unwrap();
+        assert_eq!(o.len(), 5);
+        assert_eq!(o[0], [0.0; 3]);
+    }
+
+    #[test]
+    fn rectangular_skip_rejects_out_of_range_and_the_original() {
+        let (d1, d2) = (pd(X, 3, 15.0, false), Some(pd(Y, 2, 8.0, false)));
+        let bad = [
+            rectangular_offsets_skip(d1, d2, &[(0, 0)]),
+            rectangular_offsets_skip(d1, d2, &[(3, 0)]),
+            rectangular_offsets_skip(d1, d2, &[(0, 2)]),
+            rectangular_offsets_skip(d1, d2, &[(1, 0), (0, 0)]),
+            rectangular_offsets_skip(d1, None, &[(1, 1)]),
+            rectangular_offsets_skip(pd(X, 3, 15.0, true), None, &[(1, 0)]),
+            rectangular_offsets_skip(pd(X, 0, 15.0, false), None, &[]),
+            rectangular_offsets_skip(d1, Some(pd([0.0; 3], 2, 8.0, false)), &[]),
         ];
         for (n, r) in bad.into_iter().enumerate() {
             assert!(is_invalid(r), "case {n}");
