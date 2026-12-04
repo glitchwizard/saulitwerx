@@ -147,6 +147,8 @@
     ("Midplane pattern", [A rectangular or circular pattern spread on both sides of the original body, so the original is the middle copy.]),
     ("Step angle", [In a circular pattern, the angle between one copy and the next.]),
     ("Path pattern", [A pattern spread at equal distances along a path of lines and arcs, either keeping the body's direction or turning with the path.]),
+    ("Path spacing", [In a path pattern, the distance between one copy and the next, measured along the path.]),
+    ("Skipped copy", [A copy left out of a pattern, so that its place stays empty while the other copies keep theirs.]),
     ("Split", [Cutting one body into pieces along a flat plane, with the pieces on each side given back separately.]),
     ("Split plane", [The flat plane a split cuts along. It has no edges: it reaches as far as the body does.]),
     ("Thumbnail", [The small preview picture of a part kept in its document, `thumbnail.png`.]),
@@ -179,6 +181,13 @@
 }
 
 = What's new
+
+== 2026-12-04: gaps in a ring or a path, and spacing along a path
+
+- *New for developers:* leave chosen copies out of a circular pattern or a path pattern, such as a gap in a bolt circle for a lug, or no slot where a row crosses a rib (@sec-pattern-gaps).
+- *New for developers:* space a path pattern's copies a set distance apart along the path, instead of spreading them over the whole path, either keeping their direction or turning with the path.
+- *Pictures:* a ring of bolt holes and a row of slots, each with a gap; slots 15 mm apart along a bend, in both styles.
+- Reference: a new sample and four new pattern calls: `pattern_circular_skip`, `pattern_path_skip`, `pattern_path_spacing` and `pattern_path_aligned_spacing`. Help: three new error messages, new common mistakes, and the known limitations updated. Glossary: path spacing, skipped copy. Coming next: skipped copies and path spacing moved out.
 
 == 2026-12-03: centered patterns, gaps in a grid, and spacing by angle
 
@@ -448,7 +457,7 @@ These are the next items on the public roadmap. None of them works yet. When one
   [More part features], [Outward and centered shells with walls of different thicknesses; fillets, chamfers, shells, holes, drafts, lofts, sweeps and work features kept in a part's history.],
   [Threads], [Model real screw threads, outside on a shaft or inside a hole, built on the helical sweep.],
   [Lasting references], [A feature built on a face or an edge keeps finding it when earlier features change.],
-  [More patterns], [Patterns and mirrors of features as well as bodies, circular patterns that skip copies, and path patterns with a set spacing.],
+  [More patterns], [Patterns and mirrors of features as well as bodies.],
   [Split by a face], [Cut a body into pieces with a face of another shape, such as the round side of a cylinder.],
   [Part files], [Save a part with its full history in a document file and open it again, with its cache rebuilt from the history when it is stale.],
   [Desktop app], [A window with a 3D view, a model browser, sketch mode and property panels.],

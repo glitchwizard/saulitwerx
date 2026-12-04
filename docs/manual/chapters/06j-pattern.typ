@@ -139,7 +139,7 @@ The plain patterns above always start at the original and run one way from it. T
 
 *Center the pattern on the original.* Often the body you model sits where the middle of the pattern should be: the center hole of a grid, or the top bolt of an arc of bolts. A #term(key: "midplane pattern")[midplane pattern] spreads the copies on both sides of the original instead of only beyond it, so the original stays in the middle. Three copies 15 mm apart land at −15, 0 and +15 mm, not at 0, 15 and 30 mm. With an even count there is no exact middle, so the extra copy goes on the positive side: four copies land at −15, 0, +15 and +30 mm. In a grid you choose midplane for each direction on its own.
 
-*Leave copies out.* A grid of vent holes may need a gap for a label, a boss or a screw. Name the copies you don't want, and the pattern skips them. A copy is named by its place in the grid, `(i, j)`: i counts along the first direction and j along the second, both from 0. The original can't be skipped.
+*Leave copies out.* A grid of vent holes may need a gap for a label, a boss or a screw. Name the copies you don't want, and the pattern skips them: they become #term(key: "skipped copy")[skipped copies]. A copy is named by its place in the grid, `(i, j)`: i counts along the first direction and j along the second, both from 0. The original can't be skipped.
 
 *Set the angle between copies.* A circular pattern normally takes the total angle and works out the spacing. Sometimes you know the spacing instead: holes 25° apart, however many there are. Give the angle between neighboring copies, the #term(key: "step angle")[step angle], and the count. The copies must not go all the way round and land on each other: the count less one, times the step, must stay under a full turn. A negative step goes the other way round.
 
@@ -289,6 +289,80 @@ let plate_aligned = k.combine(BooleanOp::Cut, &plate, &aligned)?;
 
 #tip(title: [Copies on a corner])[Where two pieces of the path meet at a sharp corner, a copy that lands exactly on the corner faces along the piece that ends there, not the one that starts there. A count of 2 puts the copies on the path's two ends only.]
 
+== Leave copies out of a ring or a path, or space copies along a path <sec-pattern-gaps>
+
+#idx("pattern, skipped copies")
+#idx("pattern, spacing along a path")
+A grid is not the only pattern that needs a gap, and a path pattern does not always have to fill its path. Two more options cover that.
+
+*Leave copies out of a ring or a path.* A bolt circle may need a gap where a lug or a cable passes, and a row of slots may need one where it crosses a rib. As in a grid (@sec-pattern-options), name the copies you don't want, and the pattern leaves them out. Here a copy is named by one number, k, its place in the plain pattern, counted from 0: in a ring, k counts round the axis from the original; along a path, it counts from the path's start. The copies that are left keep their places, so a ring of eight with one left out has seven holes 45° apart and a gap where the eighth would be. The original, copy 0, can't be skipped.
+
+*Space copies along a path.* A plain path pattern spreads its copies over the whole path, so the distance between them depends on the path's length. Often you know the distance instead: a slot every 15 mm, however long the path is. Give the #term(key: "path spacing")[path spacing], the distance between neighboring copies measured along the path, and the count. The copies then stop where the count runs out, which may be short of the path's end. They must not run past it: the count less one, times the spacing, must be no more than the path's length. As before, the copies can keep the body's direction or turn with the path.
+
+#image-row(
+  (
+    // cargo run -p swx-kernel --features occt --example pattern_gaps -- shapes
+    // swx-qa render --step shapes/<name>.step --size 900x700 -o docs/manual/img/<name>.png
+    ("img/pattern-ring-gap.png", "A ring with a gap", "A round flange with seven bolt holes 45 degrees apart, and a plain place on the left where an eighth hole is left out"),
+    ("img/pattern-path-gap.png", "A path with a gap", "A square plate with six small slots in an L-shaped row round one corner, with no slot on the bend"),
+  ),
+  caption: [Left: eight bolt holes round a flange with copy 2, at 180°, left out. Right: the seven slots of @fig-path-pattern with copy 3, the one on the bend, left out.],
+) <fig-pattern-gaps>
+
+#image-row(
+  (
+    ("img/pattern-path-spaced.png", "15 mm apart, same direction", "A square plate with six slots 15 mm apart along an L-shaped path, all pointing the same way, ending part way up the second leg"),
+    ("img/pattern-path-spaced-aligned.png", "15 mm apart, following the path", "The same six slots, each turned to lie along the path, the two on the bend at an angle"),
+  ),
+  caption: [Six slots 15 mm apart along the 101.42 mm path. They stop 75 mm along it, part way up the second straight, instead of reaching its end.],
+) <fig-pattern-spaced>
+
+#task-intro(
+  goal: [Leave a gap in a bolt circle and in a row of slots, and space slots a set distance apart along a path, keeping their direction and following the path.],
+  needs: [Saulitwerx built with OpenCascade, and `swx-qa` built with it too (@ch-install).],
+  time: [5 minutes.],
+)
+
+#steps(
+  [#block(breakable: false)[Run the sample program, and tell it to save its parts in a folder called `shapes`. It prints where the copies landed for each pattern, four errors on purpose, then the files it wrote:
+  #term-block("cargo run -p swx-kernel --features occt --example pattern_gaps -- shapes")]
+  #term-block(label: "Output", "ring of 8, copy 2 skipped: 90° 135° 225° 270° 315° 0° 45°\nflange 37397.52 mm³\npath, copy 3 skipped: 6 copies\n  (10.0,15.0) 8.0×3.0\n  (26.9,15.0) 8.0×3.0\n  (43.8,15.0) 8.0×3.0\n  (65.0,36.2) 8.0×3.0\n  (65.0,53.1) 8.0×3.0\n  (65.0,70.0) 8.0×3.0\nplate 31280.00 mm³\n15 mm apart: 6 copies\n  (10.0,15.0) 8.0×3.0\n  (25.0,15.0) 8.0×3.0\n  (40.0,15.0) 8.0×3.0\n  (54.6,17.4) 8.0×3.0\n  (64.0,28.7) 8.0×3.0\n  (65.0,43.6) 8.0×3.0\nplate 31280.00 mm³\n15 mm apart, following the path: 6 copies\n  (10.0,15.0) 8.0×3.0\n  (25.0,15.0) 8.0×3.0\n  (40.0,15.0) 8.0×3.0\n  (54.6,17.4) 8.5×6.5\n  (64.0,28.7) 5.4×8.5\n  (65.0,43.6) 3.0×8.0\nplate 31280.00 mm³\nskip copy 0 -> error: invalid input: skipped copy 0 is the original, which\n    can't be skipped\nskip copy 8 of 8 -> error: invalid input: skipped copy 8 is outside the\n    pattern of 8 copies\nspacing 0 -> error: invalid input: pattern spacing must be finite and > 0,\n    got 0\n8 copies 15 mm apart -> error: invalid input: pattern copies span 105 along\n    the path, which is only 101.41592653589794 long\n…  (the geometry engine's file reports)\nwrote shapes/pattern-ring-gap.step\nwrote shapes/pattern-path-gap.step\nwrote shapes/pattern-path-spaced.step\nwrote shapes/pattern-path-spaced-aligned.step")
+  Four long lines are wrapped here to fit the page.],
+  [Read the `ring of 8` line. The original bolt hole is at the top, 90°. Eight copies round a full turn are 45° apart, so copy 2 would be at 180°. It is missing, and the other seven keep their places, in order. Each hole 8 mm across and 8 mm deep takes 402.12 mm³ from the flange: 40212.39 − 7 × 402.12 = 37397.52 mm³.],
+  [Read the `path, copy 3 skipped` lines. They are the seven copies of @sec-pattern-path without the fourth, the one halfway round the bend at (59.1, 20.9). The plate loses six slots instead of seven: 32000 − 6 × 120 = 31280 mm³.],
+  [Read the `15 mm apart` lines. The first three copies are 15 mm apart on the first straight, which is 35 mm long. The fourth, 45 mm along the path, is 10 mm round the bend, and the fifth 25 mm round it. The sixth is 75 mm along, 8.6 mm up the second straight. The path goes on for another 26.4 mm, but the count has run out.],
+  [Read the `following the path` lines. The copies sit in the same places, but each is turned as far as the path has turned: about 29° and 72° on the bend, so their boxes are no longer 8 × 3 mm, and a quarter turn on the second straight, 3.0 × 8.0 mm.],
+  [Read the errors. They are caught before the geometry engine is called, and nothing is made. Eight copies 15 mm apart would span 7 × 15 = 105 mm, but the path is only 101.42 mm long.],
+  [#block(breakable: false)[Draw the flange:
+  #term-block("target/release/swx-qa render --step shapes/pattern-ring-gap.step -o ring.png")
+  Open `ring.png`. You should see the left-hand flange of @fig-pattern-gaps. Draw the other files the same way.]],
+)
+
+#result[A bolt circle and a row of slots with a gap, and slots a set distance apart along a bend, in both styles.]
+
+#block(breakable: false)[
+=== How the sample is built
+
+The program is `crates/swx-kernel/examples/pattern_gaps.rs`. `pattern_circular_skip` takes the same axis, count and total angle as `pattern_circular`, then the list of copies to leave out:
+
+```rust
+let bolts = k.pattern_circular_skip(&bolt, z, 8, TAU, &[2])?;
+```
+]
+
+#block(breakable: false)[
+#set par(justify: false)
+Along a path, `pattern_path_skip` does the same for `pattern_path`. The two spacing calls take the spacing, in millimeters, in place of spreading the copies over the whole path. The path is the one in @sec-pattern-path:
+
+```rust
+let gapped = k.pattern_path_skip(&slot, &xy, &path, 7, &[3])?;
+let spaced = k.pattern_path_spacing(&slot, &xy, &path, 6, 15.0)?;
+let turned = k.pattern_path_aligned_spacing(&slot, &xy, &path, 6, 15.0)?;
+```
+]
+
+#tip(title: [How many copies fit?])[With a spacing, the most copies that fit on a path of length L are ⌊L ÷ spacing⌋ + 1: on the 101.42 mm path, 15 mm apart, that is 6 + 1 = 7. A copy may land exactly on the path's end.]
+
 == Split a body with a plane <sec-split>
 
 A split needs the body and the #term(key: "split plane")[split plane], a `Workplane`. As for a mirror, Saulitwerx uses the plane's origin and its normal, and ignores its X direction. The plane has no edges: it reaches as far as the body does.
@@ -407,6 +481,8 @@ let circled = k.split_faces_by_face(&block, &post, side)?;
 - *A number that isn't a number.* #raw("invalid input: pattern spacing 1 must be finite, got [NaN]"). The same message names `mirror plane origin`, `pattern axis origin` or a direction when one of those holds an infinite value or NaN, usually the result of a division by zero earlier in your program.
 - *An angle in degrees.* #raw("invalid input: pattern total angle must be in (0, 2π] radians, got 6.981317007977318"). The total angle is in radians: 360° is 2π, about 6.283. Convert with `to_radians()`. An angle of 0 or less is refused too.
 - *Skipping the original, or a copy that isn't there.* #raw("invalid input: skipped copy (0, 0) is the original, which can't be skipped"), or #raw("skipped copy (7, 0) is outside the 7 × 4 pattern"). Places count from 0, so a row of 7 ends at 6. With midplane, the original is the middle copy, not `(0, 0)` (@sec-pattern-options).
+- *Skipping copy 0, or a copy past the end, round an axis or along a path.* #raw("invalid input: skipped copy 0 is the original, which can't be skipped"), or #raw("skipped copy 8 is outside the pattern of 8 copies"). Copies count from 0, so a ring of 8 ends at copy 7 (@sec-pattern-gaps).
+- *A path spacing of zero, or too many copies for the path.* #raw("invalid input: pattern spacing must be finite and > 0, got 0"), or #raw("pattern copies span 105 along the path, which is only 101.41592653589794 long"). Use fewer copies or a smaller spacing, or spread them over the whole path with `pattern_path`.
 - *A step angle of zero, or one that goes all the way round.* #raw("invalid input: pattern step angle must be finite and non-zero, got 0"), or #raw("pattern copies span 6.283185307179586 radians; (count − 1)·|step| must be below 2π"). Five copies 90° apart would put the last on the first: use four, or a smaller step.
 - *Expecting a midplane pattern with an even count to be balanced.* There is no middle copy, so the extra one goes on the positive side. Use an odd count for an even spread, or turn the direction round.
 - *A path with a gap, a circle, or nothing in it.* #raw("invalid input: pattern path: segment 1 doesn't meet segment 0 within 0.0000001"), #raw("pattern path: circles (closed paths) are not supported"), or #raw("pattern path is empty"). A path pattern checks its path by the same rules as a sweep (@sec-sweep-mistakes). Join the pieces end to end, and use an arc instead of a whole circle.

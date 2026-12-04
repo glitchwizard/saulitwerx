@@ -140,6 +140,10 @@ name = "pattern_options"
 required-features = ["occt"]
 
 [[example]]
+name = "pattern_gaps"
+required-features = ["occt"]
+
+[[example]]
 name = "path_pattern"
 required-features = ["occt"]
 
