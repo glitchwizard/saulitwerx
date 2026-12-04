@@ -1335,6 +1335,28 @@ impl Kernel for OcctKernel {
             .collect()
     }
 
+    fn pattern_path_aligned_spacing(
+        &self,
+        s: &OcctShape,
+        plane: &Workplane,
+        path: &[Segment2],
+        count: usize,
+        spacing: f64,
+    ) -> Result<Vec<OcctShape>, KernelError> {
+        let (origin, dir, copies) =
+            crate::pattern::path_aligned_placements_spacing(plane, path, count, spacing)?;
+        copies
+            .into_iter()
+            .map(|(angle, offset)| {
+                let turned = ffi::transform(&s.0, Transform::Rotate { origin, dir, angle })
+                    .ok_or_else(|| backend("pattern_path_aligned_spacing"))?;
+                ffi::transform(&turned, Transform::Translate { offset })
+                    .map(OcctShape)
+                    .ok_or_else(|| backend("pattern_path_aligned_spacing"))
+            })
+            .collect()
+    }
+
     fn volume(&self, s: &OcctShape) -> Result<f64, KernelError> {
         ffi::volume(&s.0).ok_or_else(|| backend("volume"))
     }
@@ -6322,6 +6344,80 @@ mod tests {
         assert_eq!(K.body_count(&joined).unwrap(), 3);
         // The input is unchanged.
         assert_point(K.bounding_box(&b).unwrap().min, [0.0; 3]);
+    }
+
+    /// The bounding-box center of each copy, in order.
+    fn copy_centers(copies: &[OcctShape]) -> Vec<Point3> {
+        copies
+            .iter()
+            .map(|c| {
+                let bb = K.bounding_box(c).unwrap();
+                [0, 1, 2].map(|k| (bb.min[k] + bb.max[k]) / 2.0)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn aligned_spacing_path_pattern_turns_copies_with_the_path() {
+        let b = K.make_box([0.0; 3], [2.0, 2.0, 2.0]).unwrap();
+        let (xy, path) = (Workplane::XY, line_then_arc_path());
+        // Case 1 (M6-01l): count 4, spacing 15; copy 2 sits on the joint.
+        let copies = K
+            .pattern_path_aligned_spacing(&b, &xy, &path, 4, 15.0)
+            .unwrap();
+        assert_eq!(copies.len(), 4);
+        for c in &copies {
+            assert_volume(K.volume(c).unwrap(), 8.0);
+        }
+        let centers = copy_centers(&copies);
+        assert_point(centers[0], [1.0, 1.0, 1.0]);
+        assert_point(centers[1], [16.0, 1.0, 1.0]);
+        assert_point(centers[2], [31.0, 1.0, 1.0]);
+        assert_point(centers[3], [39.0481921, 10.3608602, 1.0]);
+        // Case 2: count 3, spacing 20.
+        let centers = copy_centers(
+            &K.pattern_path_aligned_spacing(&b, &xy, &path, 3, 20.0)
+                .unwrap(),
+        );
+        assert_eq!(centers.len(), 3);
+        assert_point(centers[0], [1.0, 1.0, 1.0]);
+        assert_point(centers[1], [21.0, 1.0, 1.0]);
+        assert_point(centers[2], [38.1135412, 5.9787502, 1.0]);
+        // The input is unchanged.
+        assert_point(K.bounding_box(&b).unwrap().min, [0.0; 3]);
+    }
+
+    #[test]
+    fn aligned_spacing_path_pattern_ending_at_the_path_end() {
+        let b = K.make_box([0.0; 3], [2.0, 2.0, 2.0]).unwrap();
+        let (xy, path) = (Workplane::XY, line_then_arc_path());
+        let l = 30.0 + 5.0 * PI;
+        let copies = K
+            .pattern_path_aligned_spacing(&b, &xy, &path, 2, l)
+            .unwrap();
+        assert_eq!(copies.len(), 2);
+        let bb = K.bounding_box(&copies[1]).unwrap();
+        assert_point(bb.min, [38.0, 10.0, 0.0]);
+        assert_point(bb.max, [40.0, 12.0, 2.0]);
+        let aligned = K.pattern_path_aligned(&b, &xy, &path, 2).unwrap();
+        let ab = K.bounding_box(&aligned[1]).unwrap();
+        assert_point(ab.min, bb.min);
+        assert_point(ab.max, bb.max);
+    }
+
+    #[test]
+    fn aligned_spacing_path_pattern_rejects_bad_spacings() {
+        let b = K.make_box([0.0; 3], [2.0, 2.0, 2.0]).unwrap();
+        let (xy, path) = (Workplane::XY, line_then_arc_path());
+        for r in [
+            K.pattern_path_aligned_spacing(&b, &xy, &path, 5, 12.0),
+            K.pattern_path_aligned_spacing(&b, &xy, &path, 4, 0.0),
+            K.pattern_path_aligned_spacing(&b, &xy, &path, 4, -1.0),
+            K.pattern_path_aligned_spacing(&b, &xy, &path, 4, f64::NAN),
+            K.pattern_path_aligned_spacing(&b, &xy, &path, 0, 15.0),
+        ] {
+            assert!(matches!(r, Err(KernelError::InvalidInput(_))));
+        }
     }
 
     #[test]

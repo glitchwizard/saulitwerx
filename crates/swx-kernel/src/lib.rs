@@ -877,6 +877,28 @@ pub trait Kernel {
         spacing: f64,
     ) -> Result<Vec<Self::Shape>, KernelError>;
 
+    /// As [`Kernel::pattern_path_aligned`] (copy k is `s` rotated about the
+    /// axis through `P(0)` along `plane.normal` by `θ(sₖ) − θ(0)`, then
+    /// translated by `P(sₖ) − P(0)`; where two segments meet exactly at a
+    /// copy's position, the tangent of the segment ending there is used),
+    /// but given the distance between neighboring copies, measured along the
+    /// path, as in [`Kernel::pattern_path_spacing`] (M6-01l): `sₖ =
+    /// k·spacing`. Copy 0 is `s` unmoved, and a count of 1 gives `s` alone.
+    /// `s` is unchanged.
+    ///
+    /// Everything [`Kernel::pattern_path_spacing`] rejects (the path and
+    /// plane checks, a count of 0, a `spacing` that is not finite or ≤ 0,
+    /// and `(count − 1)·spacing` above the path's length L plus 1e-9) is
+    /// [`KernelError::InvalidInput`], checked before the backend.
+    fn pattern_path_aligned_spacing(
+        &self,
+        s: &Self::Shape,
+        plane: &Workplane,
+        path: &[Segment2],
+        count: usize,
+        spacing: f64,
+    ) -> Result<Vec<Self::Shape>, KernelError>;
+
     /// Enclosed volume.
     fn volume(&self, s: &Self::Shape) -> Result<f64, KernelError>;
     /// Total area of all faces.
