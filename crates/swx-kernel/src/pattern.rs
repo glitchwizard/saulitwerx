@@ -6,11 +6,13 @@
 //! [`Kernel::pattern_circular_step`] (M6-01h) and
 //! [`Kernel::pattern_circular_skip`] (M6-01i). Plain
 //! functions, so they are tested without OCCT; the backend only applies the
-//! resulting rigid transforms. [`Kernel::pattern_path_spacing`] (M6-01j)
-//! and [`Kernel::pattern_path_skip`] (M6-01k) work the same way.
+//! resulting rigid transforms. [`Kernel::pattern_path_spacing`] (M6-01j),
+//! [`Kernel::pattern_path_skip`] (M6-01k) and
+//! [`Kernel::pattern_path_aligned_spacing`] (M6-01l) work the same way.
 //!
 //! [`Kernel::pattern_path_spacing`]: crate::Kernel::pattern_path_spacing
 //! [`Kernel::pattern_path_skip`]: crate::Kernel::pattern_path_skip
+//! [`Kernel::pattern_path_aligned_spacing`]: crate::Kernel::pattern_path_aligned_spacing
 //! [`Kernel::mirror`]: crate::Kernel::mirror
 //! [`Kernel::pattern_rectangular`]: crate::Kernel::pattern_rectangular
 //! [`Kernel::pattern_circular`]: crate::Kernel::pattern_circular
@@ -440,6 +442,25 @@ pub(crate) fn path_offsets_skip(
 /// of the path ([`path_offsets_spacing`]).
 pub(crate) const PATH_SPACING_TOLERANCE: f64 = 1e-9;
 
+/// The spacing checks of a spaced path pattern on a path of length
+/// `total`: a `spacing` that is not finite or ≤ 0, and `(count − 1)·spacing`
+/// above `total` plus [`PATH_SPACING_TOLERANCE`], are `InvalidInput`.
+/// `count` must already be checked to be ≥ 1.
+fn check_path_spacing(count: usize, spacing: f64, total: f64) -> Result<(), KernelError> {
+    if !spacing.is_finite() || spacing <= 0.0 {
+        return Err(invalid(format!(
+            "pattern spacing must be finite and > 0, got {spacing}"
+        )));
+    }
+    let span = (count - 1) as f64 * spacing;
+    if span > total + PATH_SPACING_TOLERANCE {
+        return Err(invalid(format!(
+            "pattern copies span {span} along the path, which is only {total} long"
+        )));
+    }
+    Ok(())
+}
+
 /// As [`path_offsets`], with the distance between neighboring copies given
 /// instead of spreading them over the whole path
 /// ([`Kernel::pattern_path_spacing`], M6-01j): `sₖ = k·spacing`, so the
@@ -460,20 +481,9 @@ pub(crate) fn path_offsets_spacing(
 ) -> Result<Vec<[f64; 3]>, KernelError> {
     check_count("pattern count", count)?;
     let prepared = prepare_path(plane, path, PATTERN_PATH)?;
-    if !spacing.is_finite() || spacing <= 0.0 {
-        return Err(invalid(format!(
-            "pattern spacing must be finite and > 0, got {spacing}"
-        )));
-    }
     let edges = &prepared.loops[0];
     let lengths: Vec<f64> = edges.iter().map(edge_length).collect();
-    let total: f64 = lengths.iter().sum();
-    let span = (count - 1) as f64 * spacing;
-    if span > total + PATH_SPACING_TOLERANCE {
-        return Err(invalid(format!(
-            "pattern copies span {span} along the path, which is only {total} long"
-        )));
-    }
+    check_path_spacing(count, spacing, lengths.iter().sum())?;
     let start = prepared.point_3d(edges[0].from);
     let last = edges.len() - 1;
     Ok((0..count)
@@ -554,6 +564,51 @@ pub(crate) fn path_aligned_placements(
             let q = prepared.point_3d(p);
             let offset = [0, 1, 2].map(|i| q[i] - start[i]);
             (wrap_angle(theta - theta0), offset)
+        })
+        .collect();
+    Ok((start, prepared.normal, copies))
+}
+
+/// As [`path_aligned_placements`], with the distance between neighboring
+/// copies given instead of spreading them over the whole path
+/// ([`Kernel::pattern_path_aligned_spacing`], M6-01l): `sₖ = k·spacing`, as
+/// in [`path_offsets_spacing`]. Copy 0 is not turned or moved, and where two
+/// segments meet exactly at `sₖ`, the segment ending there gives the
+/// tangent.
+///
+/// Everything [`path_offsets_spacing`] rejects is `InvalidInput`, in the
+/// same order: the count, the path and plane, then the spacing and span.
+///
+/// [`Kernel::pattern_path_aligned_spacing`]: crate::Kernel::pattern_path_aligned_spacing
+#[cfg_attr(not(feature = "occt"), allow(dead_code))]
+pub(crate) fn path_aligned_placements_spacing(
+    plane: &Workplane,
+    path: &[Segment2],
+    count: usize,
+    spacing: f64,
+) -> Result<(Point3, [f64; 3], Vec<AlignedCopy>), KernelError> {
+    check_count("pattern count", count)?;
+    let prepared = prepare_path(plane, path, PATTERN_PATH)?;
+    let edges = &prepared.loops[0];
+    let lengths: Vec<f64> = edges.iter().map(edge_length).collect();
+    check_path_spacing(count, spacing, lengths.iter().sum())?;
+    let last = edges.len() - 1;
+    let theta0 = tangent_on_edge(&edges[0], lengths[0], 0.0);
+    let start = prepared.point_3d(edges[0].from);
+    let copies = (0..count)
+        .map(|k| {
+            // The edge holding path length `s`; a joint belongs to the edge
+            // ending there, and the last edge takes any rounding overshoot.
+            let mut rest = k as f64 * spacing;
+            let mut i = 0;
+            while i < last && rest > lengths[i] {
+                rest -= lengths[i];
+                i += 1;
+            }
+            let (e, len) = (&edges[i], lengths[i]);
+            let q = prepared.point_3d(point_on_edge(e, len, rest));
+            let offset = [0, 1, 2].map(|j| q[j] - start[j]);
+            (wrap_angle(tangent_on_edge(e, len, rest) - theta0), offset)
         })
         .collect();
     Ok((start, prepared.normal, copies))
@@ -1226,6 +1281,68 @@ mod tests {
                 4,
                 12.0,
             ),
+        ];
+        for (n, r) in bad.into_iter().enumerate() {
+            assert!(is_invalid(r), "case {n}");
+        }
+    }
+
+    fn aligned_spacing(count: usize, spacing: f64) -> Vec<AlignedCopy> {
+        let (pivot, normal, copies) =
+            path_aligned_placements_spacing(&Workplane::XY, &line_then_arc(), count, spacing)
+                .unwrap();
+        assert_eq!((pivot, normal), ([0.0; 3], [0.0, 0.0, 1.0]));
+        copies
+    }
+
+    #[test]
+    fn aligned_spacing_counts_one_to_four_and_the_joint() {
+        assert_eq!(aligned_spacing(1, 15.0), vec![(0.0, [0.0; 3])]);
+        let c = aligned_spacing(4, 15.0);
+        assert_eq!(c.len(), 4);
+        let expected = [
+            (0.0, [0.0; 3]),
+            (0.0, [15.0, 0.0, 0.0]),
+            // On the joint: the line's tangent, not turned.
+            (0.0, [30.0, 0.0, 0.0]),
+            (1.5, on_arc(15.0)),
+        ];
+        for ((angle, offset), (ea, eo)) in c.into_iter().zip(expected) {
+            assert!((angle - ea).abs() <= 1e-12, "angle {angle} vs {ea}");
+            assert_offset(offset, eo);
+        }
+        let c = aligned_spacing(3, 20.0);
+        assert!((c[2].0 - 1.0).abs() <= 1e-12);
+        assert_offset(c[2].1, on_arc(10.0));
+        // The offsets are those of `path_offsets_spacing`.
+        let plain = path_offsets_spacing(&Workplane::XY, &line_then_arc(), 3, 20.0).unwrap();
+        assert_eq!(c.iter().map(|&(_, o)| o).collect::<Vec<_>>(), plain);
+    }
+
+    #[test]
+    fn aligned_spacing_may_end_exactly_at_the_path_end() {
+        let l = 30.0 + 5.0 * PI;
+        let c = aligned_spacing(2, l);
+        assert!((c[1].0 - FRAC_PI_2).abs() <= 1e-12);
+        assert_offset(c[1].1, [40.0, 10.0, 0.0]);
+        let (_, _, aligned) = path_aligned_placements(&Workplane::XY, &line_then_arc(), 2).unwrap();
+        assert!((c[1].0 - aligned[1].0).abs() <= 1e-12);
+    }
+
+    #[test]
+    fn aligned_spacing_rejects_what_spacing_rejects() {
+        let xy = Workplane::XY;
+        let ok = line_then_arc();
+        let l = 30.0 + 5.0 * PI;
+        let bad = [
+            path_aligned_placements_spacing(&xy, &ok, 5, 12.0),
+            path_aligned_placements_spacing(&xy, &ok, 2, l + 1e-8),
+            path_aligned_placements_spacing(&xy, &ok, 4, 0.0),
+            path_aligned_placements_spacing(&xy, &ok, 4, -1.0),
+            path_aligned_placements_spacing(&xy, &ok, 4, f64::NAN),
+            path_aligned_placements_spacing(&xy, &ok, 4, f64::INFINITY),
+            path_aligned_placements_spacing(&xy, &ok, 0, 12.0),
+            path_aligned_placements_spacing(&xy, &[], 4, 12.0),
         ];
         for (n, r) in bad.into_iter().enumerate() {
             assert!(is_invalid(r), "case {n}");
