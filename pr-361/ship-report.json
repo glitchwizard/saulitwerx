@@ -1,0 +1,99 @@
+{
+  "active_task": null,
+  "artifacts": [
+    {
+      "description": "feat(kernel): aligned path pattern of bodies with a given spacing (M6-01l)",
+      "ref": "db9f9d4",
+      "task_id": "m6-01l",
+      "type": "commit"
+    },
+    {
+      "description": "PR #361",
+      "ref": "https://github.com/glitchwizard/saulitwerx/pull/361",
+      "task_id": "m6-01l",
+      "type": "pr"
+    }
+  ],
+  "checks": [
+    {
+      "name": "cargo fmt --all --check",
+      "passed": true,
+      "required": true,
+      "task_id": "m6-01l",
+      "type": "lint",
+      "verified": true
+    },
+    {
+      "name": "cargo clippy --workspace --all-targets -- -D warnings",
+      "passed": true,
+      "required": true,
+      "task_id": "m6-01l",
+      "type": "lint",
+      "verified": true
+    },
+    {
+      "name": "cargo test --workspace",
+      "passed": true,
+      "required": true,
+      "task_id": "m6-01l",
+      "type": "test",
+      "verified": true
+    },
+    {
+      "name": "cargo clippy -p swx-kernel --all-targets --features occt -- -D warnings",
+      "passed": true,
+      "required": true,
+      "task_id": "m6-01l",
+      "type": "lint",
+      "verified": true
+    },
+    {
+      "name": "cargo test -p swx-kernel --features occt",
+      "passed": true,
+      "required": true,
+      "task_id": "m6-01l",
+      "type": "test",
+      "verified": true
+    }
+  ],
+  "objective": {
+    "acceptance_criteria": [
+      "`fn pattern_path_aligned_spacing(&self, s: &Self::Shape, plane: &Workplane, path: &[Segment2], count: usize, spacing: f64) -> Result<Vec<Self::Shape>, KernelError>` on `Kernel`, documented with the rule above. `s` is unchanged. `pattern_path`, `pattern_path_aligned` and `pattern_path_spacing` keep their signatures and behavior, and their existing tests are unchanged.",
+      "`KernelError::InvalidInput`, checked before the backend: everything `pattern_path_spacing` rejects (the path and plane checks, count 0, a `spacing` that is not finite or ≤ 0, and `(count − 1)·spacing` above L + 1e-9).",
+      "With `--features occt` (tolerance 1e-6 on coordinates and 1e-9 relative on volumes): 1. The first case above: 4 copies, each of volume 8, with the bounding-box centers listed, in that order. 2. The second case above: 3 copies with the bounding-box centers listed, in that order. 3. The third case above: the second copy's bounding box as listed. 4. The fourth case, spacing 0, spacing −1, spacing NaN and count 0 each return `InvalidInput`.",
+      "Any new `unsafe` is in `swx-kernel::ffi`, with a comment; any new or changed shim function catches all C++ exceptions, as the others do.",
+      "`cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace` pass, and CI's `swx-kernel (occt)` job passes.",
+      "QA report (FACTORY §6b) posted on the PR."
+    ],
+    "completed_at": "2026-12-04T10:30:37.712057517+00:00",
+    "constraints": [],
+    "created_at": "2026-12-04T10:30:17.323171583+00:00",
+    "description": "M6-01l: swx-kernel: path pattern of bodies aligned to the path with a given spacing",
+    "project_id": "saulitwerx",
+    "scope": "",
+    "status": "completed"
+  },
+  "project_id": "saulitwerx",
+  "recent_actions": [],
+  "task_list": [
+    {
+      "actions_count": 0,
+      "artifacts_count": 2,
+      "checks_count": 5,
+      "estimate": "small",
+      "id": "m6-01l",
+      "status": "completed",
+      "title": "Kernel::pattern_path_aligned_spacing with plain placements and OCCT tests",
+      "type": "implement"
+    }
+  ],
+  "tasks": {
+    "active": 0,
+    "blocked": 0,
+    "completed": 1,
+    "planned": 0,
+    "skipped": 0,
+    "total": 1
+  },
+  "think_refs": []
+}
