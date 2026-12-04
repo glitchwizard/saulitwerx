@@ -1297,6 +1297,24 @@ impl Kernel for OcctKernel {
             .collect()
     }
 
+    fn pattern_path_skip(
+        &self,
+        s: &OcctShape,
+        plane: &Workplane,
+        path: &[Segment2],
+        count: usize,
+        skip: &[usize],
+    ) -> Result<Vec<OcctShape>, KernelError> {
+        crate::pattern::path_offsets_skip(plane, path, count, skip)?
+            .into_iter()
+            .map(|offset| {
+                ffi::transform(&s.0, Transform::Translate { offset })
+                    .map(OcctShape)
+                    .ok_or_else(|| backend("pattern_path_skip"))
+            })
+            .collect()
+    }
+
     fn pattern_path_spacing(
         &self,
         s: &OcctShape,
@@ -6344,6 +6362,69 @@ mod tests {
         assert_eq!(K.body_count(&joined).unwrap(), 3);
         // The input is unchanged.
         assert_point(K.bounding_box(&b).unwrap().min, [0.0; 3]);
+    }
+
+    /// The bounding-box minimum of each copy, in order.
+    fn copy_mins(copies: &[OcctShape]) -> Vec<Point3> {
+        copies
+            .iter()
+            .map(|c| K.bounding_box(c).unwrap().min)
+            .collect()
+    }
+
+    #[test]
+    fn path_pattern_skip_leaves_out_named_copies() {
+        let b = K.make_box([0.0; 3], [2.0, 2.0, 2.0]).unwrap();
+        let (xy, path) = (Workplane::XY, line_then_arc_path());
+        // Case 1 (M6-01k): count 4, skip 2.
+        let copies = K.pattern_path_skip(&b, &xy, &path, 4, &[2]).unwrap();
+        assert_eq!(copies.len(), 3);
+        for c in &copies {
+            assert_volume(K.volume(c).unwrap(), 8.0);
+        }
+        let mins = copy_mins(&copies);
+        assert_point(mins[0], [0.0; 3]);
+        assert_point(mins[1], [15.2359878, 0.0, 0.0]);
+        assert_point(mins[2], [40.0, 10.0, 0.0]);
+        // Case 2: count 4, skip 1 and 2.
+        let mins = copy_mins(&K.pattern_path_skip(&b, &xy, &path, 4, &[1, 2]).unwrap());
+        assert_eq!(mins.len(), 2);
+        assert_point(mins[0], [0.0; 3]);
+        assert_point(mins[1], [40.0, 10.0, 0.0]);
+        // The input is unchanged.
+        assert_point(K.bounding_box(&b).unwrap().min, [0.0; 3]);
+    }
+
+    #[test]
+    fn path_pattern_skip_empty_and_duplicates() {
+        let b = K.make_box([0.0; 3], [2.0, 2.0, 2.0]).unwrap();
+        let (xy, path) = (Workplane::XY, line_then_arc_path());
+        let all = copy_mins(&K.pattern_path(&b, &xy, &path, 4).unwrap());
+        let none = copy_mins(&K.pattern_path_skip(&b, &xy, &path, 4, &[]).unwrap());
+        assert_eq!(none.len(), all.len());
+        for (n, a) in none.iter().zip(&all) {
+            for k in 0..3 {
+                assert!((n[k] - a[k]).abs() <= 1e-9, "{n:?} vs {a:?}");
+            }
+        }
+        assert_point(all[2], [30.4718003, 0.0111360, 0.0]);
+        let dup = copy_mins(&K.pattern_path_skip(&b, &xy, &path, 4, &[2, 1, 2]).unwrap());
+        let once = copy_mins(&K.pattern_path_skip(&b, &xy, &path, 4, &[1, 2]).unwrap());
+        assert_eq!(dup, once);
+    }
+
+    #[test]
+    fn path_pattern_skip_rejects_the_original_and_out_of_range() {
+        let b = K.make_box([0.0; 3], [2.0, 2.0, 2.0]).unwrap();
+        let (xy, path) = (Workplane::XY, line_then_arc_path());
+        for r in [
+            K.pattern_path_skip(&b, &xy, &path, 4, &[0]),
+            K.pattern_path_skip(&b, &xy, &path, 4, &[4]),
+            K.pattern_path_skip(&b, &xy, &path, 0, &[]),
+            K.pattern_path_skip(&b, &xy, &[], 4, &[]),
+        ] {
+            assert!(matches!(r, Err(KernelError::InvalidInput(_))));
+        }
     }
 
     /// The bounding-box center of each copy, in order.

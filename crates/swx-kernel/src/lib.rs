@@ -839,6 +839,25 @@ pub trait Kernel {
         count: usize,
     ) -> Result<Vec<Self::Shape>, KernelError>;
 
+    /// As [`Kernel::pattern_path`], without the copies named in `skip`
+    /// (M6-01k). Copy k is the copy `pattern_path` puts at index k; the
+    /// result is that list without the copies named in `skip`, in the same
+    /// order. Copy 0 (`s` unmoved) can't be skipped. Naming a copy twice is
+    /// the same as naming it once, and an empty `skip` gives exactly
+    /// `pattern_path`. `s` is unchanged.
+    ///
+    /// Everything [`Kernel::pattern_path`] rejects, a skipped copy with
+    /// `k ≥ count`, and skipping copy 0 are [`KernelError::InvalidInput`],
+    /// checked before the backend.
+    fn pattern_path_skip(
+        &self,
+        s: &Self::Shape,
+        plane: &Workplane,
+        path: &[Segment2],
+        count: usize,
+        skip: &[usize],
+    ) -> Result<Vec<Self::Shape>, KernelError>;
+
     /// As [`Kernel::pattern_path`] (same path, `sₖ = k·L/(count − 1)`, copy
     /// 0 is `s`, a count of 1 gives `s` alone), but each copy also turns
     /// with the path's direction of travel. With `θ(t)` the 2D angle of that
