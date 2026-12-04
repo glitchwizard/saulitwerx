@@ -838,6 +838,25 @@ pub trait Kernel {
         count: usize,
     ) -> Result<Vec<Self::Shape>, KernelError>;
 
+    /// As [`Kernel::pattern_path`] (same path, translation only, copy k is
+    /// `s` translated by `P(sₖ) − P(0)`), but given the distance between
+    /// neighboring copies, measured along the path (M6-01j): `sₖ =
+    /// k·spacing`, so the copies stop wherever the count runs out. Copy 0 is
+    /// `s` unmoved, and a count of 1 gives `s` alone. `s` is unchanged.
+    ///
+    /// Everything [`Kernel::pattern_path`] rejects, a `spacing` that is not
+    /// finite or ≤ 0, and `(count − 1)·spacing` above the path's length L
+    /// plus 1e-9 (a copy would lie past the end of the path) are
+    /// [`KernelError::InvalidInput`], checked before the backend.
+    fn pattern_path_spacing(
+        &self,
+        s: &Self::Shape,
+        plane: &Workplane,
+        path: &[Segment2],
+        count: usize,
+        spacing: f64,
+    ) -> Result<Vec<Self::Shape>, KernelError>;
+
     /// Enclosed volume.
     fn volume(&self, s: &Self::Shape) -> Result<f64, KernelError>;
     /// Total area of all faces.

@@ -5,8 +5,10 @@
 //! [`Kernel::pattern_rectangular_skip`] (M6-01g) and
 //! [`Kernel::pattern_circular_step`] (M6-01h). Plain
 //! functions, so they are tested without OCCT; the backend only applies the
-//! resulting rigid transforms.
+//! resulting rigid transforms. [`Kernel::pattern_path_spacing`] (M6-01j)
+//! works the same way.
 //!
+//! [`Kernel::pattern_path_spacing`]: crate::Kernel::pattern_path_spacing
 //! [`Kernel::mirror`]: crate::Kernel::mirror
 //! [`Kernel::pattern_rectangular`]: crate::Kernel::pattern_rectangular
 //! [`Kernel::pattern_circular`]: crate::Kernel::pattern_circular
@@ -352,6 +354,62 @@ pub(crate) fn path_offsets(
 ) -> Result<Vec<[f64; 3]>, KernelError> {
     let (_, _, copies) = path_aligned_placements(plane, path, count)?;
     Ok(copies.into_iter().map(|(_, offset)| offset).collect())
+}
+
+/// Largest amount a spaced path pattern's last copy may lie beyond the end
+/// of the path ([`path_offsets_spacing`]).
+pub(crate) const PATH_SPACING_TOLERANCE: f64 = 1e-9;
+
+/// As [`path_offsets`], with the distance between neighboring copies given
+/// instead of spreading them over the whole path
+/// ([`Kernel::pattern_path_spacing`], M6-01j): `sₖ = k·spacing`, so the
+/// first offset is zero and a count of 1 gives the single offset zero.
+///
+/// Everything [`path_offsets`] rejects, a `spacing` that is not finite or
+/// ≤ 0, and `(count − 1)·spacing` above the path length L plus
+/// [`PATH_SPACING_TOLERANCE`] (a copy would lie past the end of the path)
+/// are `InvalidInput`.
+///
+/// [`Kernel::pattern_path_spacing`]: crate::Kernel::pattern_path_spacing
+#[cfg_attr(not(feature = "occt"), allow(dead_code))]
+pub(crate) fn path_offsets_spacing(
+    plane: &Workplane,
+    path: &[Segment2],
+    count: usize,
+    spacing: f64,
+) -> Result<Vec<[f64; 3]>, KernelError> {
+    check_count("pattern count", count)?;
+    let prepared = prepare_path(plane, path, PATTERN_PATH)?;
+    if !spacing.is_finite() || spacing <= 0.0 {
+        return Err(invalid(format!(
+            "pattern spacing must be finite and > 0, got {spacing}"
+        )));
+    }
+    let edges = &prepared.loops[0];
+    let lengths: Vec<f64> = edges.iter().map(edge_length).collect();
+    let total: f64 = lengths.iter().sum();
+    let span = (count - 1) as f64 * spacing;
+    if span > total + PATH_SPACING_TOLERANCE {
+        return Err(invalid(format!(
+            "pattern copies span {span} along the path, which is only {total} long"
+        )));
+    }
+    let start = prepared.point_3d(edges[0].from);
+    let last = edges.len() - 1;
+    Ok((0..count)
+        .map(|k| {
+            // The edge holding path length `s`; a joint belongs to the edge
+            // ending there, and the last edge takes any rounding overshoot.
+            let mut rest = k as f64 * spacing;
+            let mut i = 0;
+            while i < last && rest > lengths[i] {
+                rest -= lengths[i];
+                i += 1;
+            }
+            let q = prepared.point_3d(point_on_edge(&edges[i], lengths[i], rest));
+            [0, 1, 2].map(|j| q[j] - start[j])
+        })
+        .collect())
 }
 
 /// One copy of an aligned path pattern: its rotation angle in radians and
@@ -932,6 +990,75 @@ mod tests {
                 },
                 &ok,
                 3,
+            ),
+        ];
+        for (n, r) in bad.into_iter().enumerate() {
+            assert!(is_invalid(r), "case {n}");
+        }
+    }
+
+    /// The point at arc length `s` past the line on `line_then_arc`, as an
+    /// offset from the path's start.
+    fn on_arc(s: f64) -> [f64; 3] {
+        let phi = s / 10.0;
+        [30.0 + 10.0 * phi.sin(), 10.0 - 10.0 * phi.cos(), 0.0]
+    }
+
+    #[test]
+    fn path_offsets_spacing_counts_one_to_four() {
+        let xy = Workplane::XY;
+        let path = line_then_arc();
+        let o = |count, spacing| path_offsets_spacing(&xy, &path, count, spacing).unwrap();
+        assert_eq!(o(1, 12.0), vec![[0.0; 3]]);
+        let two = o(2, 12.0);
+        assert_offset(two[1], [12.0, 0.0, 0.0]);
+        let three = o(3, 12.0);
+        assert_offset(three[2], [24.0, 0.0, 0.0]);
+        let four = o(4, 12.0);
+        assert_eq!(four.len(), 4);
+        assert_offset(four[0], [0.0; 3]);
+        assert_offset(four[1], [12.0, 0.0, 0.0]);
+        assert_offset(four[2], [24.0, 0.0, 0.0]);
+        assert_offset(four[3], on_arc(6.0));
+        let fifteen = o(4, 15.0);
+        assert_offset(fifteen[2], [30.0, 0.0, 0.0]);
+        assert_offset(fifteen[3], on_arc(15.0));
+    }
+
+    #[test]
+    fn path_offsets_spacing_may_end_exactly_at_the_path_end() {
+        let xy = Workplane::XY;
+        let l = 30.0 + 5.0 * PI;
+        let o = path_offsets_spacing(&xy, &line_then_arc(), 3, l / 2.0).unwrap();
+        assert_offset(o[1], [l / 2.0, 0.0, 0.0]);
+        assert_offset(o[2], [40.0, 10.0, 0.0]);
+        // Within the tolerance past the end still counts as on the path.
+        let o = path_offsets_spacing(&xy, &line_then_arc(), 2, l + 0.5e-9).unwrap();
+        assert_offset(o[1], [40.0, 10.0, 0.0]);
+    }
+
+    #[test]
+    fn path_offsets_spacing_rejects_bad_spacings_spans_and_paths() {
+        let xy = Workplane::XY;
+        let ok = line_then_arc();
+        let l = 30.0 + 5.0 * PI;
+        let bad = [
+            path_offsets_spacing(&xy, &ok, 5, 12.0),
+            path_offsets_spacing(&xy, &ok, 2, l + 1e-8),
+            path_offsets_spacing(&xy, &ok, 4, 0.0),
+            path_offsets_spacing(&xy, &ok, 4, -1.0),
+            path_offsets_spacing(&xy, &ok, 4, f64::NAN),
+            path_offsets_spacing(&xy, &ok, 4, f64::INFINITY),
+            path_offsets_spacing(&xy, &ok, 0, 12.0),
+            path_offsets_spacing(&xy, &[], 4, 12.0),
+            path_offsets_spacing(
+                &Workplane {
+                    normal: [0.0; 3],
+                    ..xy
+                },
+                &ok,
+                4,
+                12.0,
             ),
         ];
         for (n, r) in bad.into_iter().enumerate() {
