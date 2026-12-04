@@ -7,9 +7,10 @@
 //! [`Kernel::pattern_circular_skip`] (M6-01i). Plain
 //! functions, so they are tested without OCCT; the backend only applies the
 //! resulting rigid transforms. [`Kernel::pattern_path_spacing`] (M6-01j)
-//! works the same way.
+//! and [`Kernel::pattern_path_skip`] (M6-01k) work the same way.
 //!
 //! [`Kernel::pattern_path_spacing`]: crate::Kernel::pattern_path_spacing
+//! [`Kernel::pattern_path_skip`]: crate::Kernel::pattern_path_skip
 //! [`Kernel::mirror`]: crate::Kernel::mirror
 //! [`Kernel::pattern_rectangular`]: crate::Kernel::pattern_rectangular
 //! [`Kernel::pattern_circular`]: crate::Kernel::pattern_circular
@@ -395,6 +396,44 @@ pub(crate) fn path_offsets(
 ) -> Result<Vec<[f64; 3]>, KernelError> {
     let (_, _, copies) = path_aligned_placements(plane, path, count)?;
     Ok(copies.into_iter().map(|(_, offset)| offset).collect())
+}
+
+/// As [`path_offsets`], without the copies named in `skip`
+/// ([`Kernel::pattern_path_skip`], M6-01k): copy k is the offset at index k,
+/// and the kept offsets stay in the same order. Naming a copy twice is the
+/// same as naming it once.
+///
+/// Everything [`path_offsets`] rejects, a skipped copy with `k ≥ count`, and
+/// skipping copy 0 (the original, `s` unmoved) are `InvalidInput`.
+///
+/// [`Kernel::pattern_path_skip`]: crate::Kernel::pattern_path_skip
+#[cfg_attr(not(feature = "occt"), allow(dead_code))]
+pub(crate) fn path_offsets_skip(
+    plane: &Workplane,
+    path: &[Segment2],
+    count: usize,
+    skip: &[usize],
+) -> Result<Vec<[f64; 3]>, KernelError> {
+    let offsets = path_offsets(plane, path, count)?;
+    let mut kept = vec![true; count];
+    for &k in skip {
+        if k >= count {
+            return Err(invalid(format!(
+                "skipped copy {k} is outside the pattern of {count} copies"
+            )));
+        }
+        if k == 0 {
+            return Err(invalid(
+                "skipped copy 0 is the original, which can't be skipped".to_string(),
+            ));
+        }
+        kept[k] = false;
+    }
+    Ok(offsets
+        .into_iter()
+        .zip(kept)
+        .filter_map(|(offset, keep)| keep.then_some(offset))
+        .collect())
 }
 
 /// Largest amount a spaced path pattern's last copy may lie beyond the end
@@ -1081,6 +1120,46 @@ mod tests {
         ];
         for (n, r) in bad.into_iter().enumerate() {
             assert!(is_invalid(r), "case {n}");
+        }
+    }
+
+    #[test]
+    fn path_skip_drops_named_copies_in_order() {
+        let xy = Workplane::XY;
+        let path = line_then_arc();
+        let all = path_offsets(&xy, &path, 4).unwrap();
+        assert_eq!(path_offsets_skip(&xy, &path, 4, &[]).unwrap(), all);
+        assert_eq!(
+            path_offsets_skip(&xy, &path, 4, &[2]).unwrap(),
+            vec![all[0], all[1], all[3]]
+        );
+        assert_eq!(
+            path_offsets_skip(&xy, &path, 4, &[1, 2]).unwrap(),
+            vec![all[0], all[3]]
+        );
+        assert_eq!(
+            path_offsets_skip(&xy, &path, 4, &[2, 1, 2]).unwrap(),
+            path_offsets_skip(&xy, &path, 4, &[1, 2]).unwrap()
+        );
+        assert_eq!(
+            path_offsets_skip(&xy, &path, 4, &[1, 2, 3]).unwrap(),
+            vec![[0.0; 3]]
+        );
+    }
+
+    #[test]
+    fn path_skip_rejects_out_of_range_the_original_and_bad_inputs() {
+        let xy = Workplane::XY;
+        let path = line_then_arc();
+        for r in [
+            path_offsets_skip(&xy, &path, 4, &[0]),
+            path_offsets_skip(&xy, &path, 4, &[4]),
+            path_offsets_skip(&xy, &path, 4, &[1, 0]),
+            path_offsets_skip(&xy, &path, 1, &[1]),
+            path_offsets_skip(&xy, &path, 0, &[]),
+            path_offsets_skip(&xy, &[], 4, &[1]),
+        ] {
+            assert!(matches!(r, Err(KernelError::InvalidInput(_))), "{r:?}");
         }
     }
 
