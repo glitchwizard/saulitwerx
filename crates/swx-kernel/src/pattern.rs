@@ -3,7 +3,8 @@
 //! [`Kernel::pattern_path`] (M6-01b), [`Kernel::pattern_path_aligned`]
 //! (M6-01c), [`Kernel::pattern_rectangular_dirs`] (M6-01e),
 //! [`Kernel::pattern_rectangular_skip`] (M6-01g) and
-//! [`Kernel::pattern_circular_step`] (M6-01h). Plain
+//! [`Kernel::pattern_circular_step`] (M6-01h) and
+//! [`Kernel::pattern_circular_skip`] (M6-01i). Plain
 //! functions, so they are tested without OCCT; the backend only applies the
 //! resulting rigid transforms.
 //!
@@ -15,6 +16,7 @@
 //! [`Kernel::pattern_rectangular_dirs`]: crate::Kernel::pattern_rectangular_dirs
 //! [`Kernel::pattern_rectangular_skip`]: crate::Kernel::pattern_rectangular_skip
 //! [`Kernel::pattern_circular_step`]: crate::Kernel::pattern_circular_step
+//! [`Kernel::pattern_circular_skip`]: crate::Kernel::pattern_circular_skip
 
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
@@ -259,6 +261,45 @@ pub(crate) fn circular_angles_midplane(
     let step = angles.get(1).copied().unwrap_or(0.0);
     let first = -(((count - 1) / 2) as f64);
     let angles = (0..count).map(|i| (i as f64 + first) * step).collect();
+    Ok((origin, dir, angles))
+}
+
+/// As [`circular_angles`], without the copies named in `skip`
+/// ([`Kernel::pattern_circular_skip`], M6-01i): copy k is the angle at index
+/// k, and the kept angles stay in the same order. Naming a copy twice is the
+/// same as naming it once.
+///
+/// Everything [`circular_angles`] rejects, a skipped copy with `k ≥ count`,
+/// and skipping copy 0 (the original, `s` unmoved) are `InvalidInput`.
+///
+/// [`Kernel::pattern_circular_skip`]: crate::Kernel::pattern_circular_skip
+#[cfg_attr(not(feature = "occt"), allow(dead_code))]
+pub(crate) fn circular_angles_skip(
+    axis: Axis,
+    count: usize,
+    total_angle: f64,
+    skip: &[usize],
+) -> Result<(Point3, [f64; 3], Vec<f64>), KernelError> {
+    let (origin, dir, angles) = circular_angles(axis, count, total_angle)?;
+    let mut kept = vec![true; count];
+    for &k in skip {
+        if k >= count {
+            return Err(invalid(format!(
+                "skipped copy {k} is outside the pattern of {count} copies"
+            )));
+        }
+        if k == 0 {
+            return Err(invalid(
+                "skipped copy 0 is the original, which can't be skipped".to_string(),
+            ));
+        }
+        kept[k] = false;
+    }
+    let angles = angles
+        .into_iter()
+        .zip(kept)
+        .filter_map(|(angle, keep)| keep.then_some(angle))
+        .collect();
     Ok((origin, dir, angles))
 }
 
@@ -755,6 +796,52 @@ mod tests {
                 },
                 3,
                 PI,
+            ),
+        ];
+        for (n, r) in bad.into_iter().enumerate() {
+            assert!(is_invalid(r), "case {n}");
+        }
+    }
+
+    fn skip_angles(count: usize, total: f64, skip: &[usize]) -> Vec<f64> {
+        circular_angles_skip(Z_AXIS, count, total, skip).unwrap().2
+    }
+
+    #[test]
+    fn circular_skip_drops_named_copies_in_order() {
+        let all = circular_angles(Z_AXIS, 6, TAU).unwrap();
+        assert_eq!(circular_angles_skip(Z_AXIS, 6, TAU, &[]).unwrap(), all);
+        assert_close(
+            &skip_angles(6, TAU, &[1, 4]),
+            &[0.0, 2.0 * PI / 3.0, PI, 5.0 * PI / 3.0],
+        );
+        assert_close(&skip_angles(3, FRAC_PI_2, &[2]), &[0.0, FRAC_PI_2 / 2.0]);
+        // A duplicate or a different order changes nothing.
+        assert_eq!(
+            skip_angles(6, TAU, &[4, 1, 4]),
+            skip_angles(6, TAU, &[1, 4])
+        );
+        // Every copy but the original can go.
+        assert_close(&skip_angles(4, TAU, &[1, 2, 3]), &[0.0]);
+    }
+
+    #[test]
+    fn circular_skip_rejects_out_of_range_the_original_and_bad_inputs() {
+        let bad = [
+            circular_angles_skip(Z_AXIS, 6, TAU, &[0]),
+            circular_angles_skip(Z_AXIS, 6, TAU, &[6]),
+            circular_angles_skip(Z_AXIS, 6, TAU, &[1, 0]),
+            circular_angles_skip(Z_AXIS, 1, PI, &[1]),
+            circular_angles_skip(Z_AXIS, 0, TAU, &[]),
+            circular_angles_skip(Z_AXIS, 3, 7.0, &[1]),
+            circular_angles_skip(
+                Axis {
+                    dir: [0.0; 3],
+                    ..Z_AXIS
+                },
+                3,
+                PI,
+                &[1],
             ),
         ];
         for (n, r) in bad.into_iter().enumerate() {

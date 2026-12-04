@@ -776,6 +776,26 @@ pub trait Kernel {
         total_angle: f64,
     ) -> Result<Vec<Self::Shape>, KernelError>;
 
+    /// As [`Kernel::pattern_circular`], without the copies named in `skip`
+    /// (M6-01i), for example to leave a gap in a ring of holes. Copy k is
+    /// the copy `pattern_circular` puts at index k; the result is that list
+    /// without the copies named in `skip`, in the same order. Copy 0 (`s`
+    /// unmoved) can't be skipped. Naming a copy twice is the same as naming
+    /// it once, and an empty `skip` gives exactly `pattern_circular`. `s` is
+    /// unchanged.
+    ///
+    /// Everything [`Kernel::pattern_circular`] rejects, a skipped copy with
+    /// `k ≥ count`, and skipping copy 0 are [`KernelError::InvalidInput`],
+    /// checked before the backend.
+    fn pattern_circular_skip(
+        &self,
+        s: &Self::Shape,
+        axis: Axis,
+        count: usize,
+        total_angle: f64,
+        skip: &[usize],
+    ) -> Result<Vec<Self::Shape>, KernelError>;
+
     /// `count` copies of `s` turned about `axis` (right-hand rule), given the
     /// angle `step` between neighboring copies instead of the total angle
     /// (M6-01h). Copy i turns by `k·step`, with `k = i` without `midplane`
