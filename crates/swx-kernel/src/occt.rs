@@ -1297,6 +1297,24 @@ impl Kernel for OcctKernel {
             .collect()
     }
 
+    fn pattern_path_spacing(
+        &self,
+        s: &OcctShape,
+        plane: &Workplane,
+        path: &[Segment2],
+        count: usize,
+        spacing: f64,
+    ) -> Result<Vec<OcctShape>, KernelError> {
+        crate::pattern::path_offsets_spacing(plane, path, count, spacing)?
+            .into_iter()
+            .map(|offset| {
+                ffi::transform(&s.0, Transform::Translate { offset })
+                    .map(OcctShape)
+                    .ok_or_else(|| backend("pattern_path_spacing"))
+            })
+            .collect()
+    }
+
     fn pattern_path_aligned(
         &self,
         s: &OcctShape,
@@ -6341,6 +6359,68 @@ mod tests {
             radius: 5.0,
         }];
         assert!(invalid(K.pattern_path(&b, &Workplane::XY, &circle, 3)));
+    }
+
+    /// The bounding-box minimums of `pattern_path_spacing` on the 2 × 2 × 2
+    /// box and `line_then_arc_path`, checking each copy's volume.
+    fn spaced_path_mins(count: usize, spacing: f64) -> Vec<Point3> {
+        let b = K.make_box([0.0; 3], [2.0, 2.0, 2.0]).unwrap();
+        let copies = K
+            .pattern_path_spacing(&b, &Workplane::XY, &line_then_arc_path(), count, spacing)
+            .unwrap();
+        // The input is unchanged.
+        assert_point(K.bounding_box(&b).unwrap().min, [0.0; 3]);
+        copies
+            .iter()
+            .map(|c| {
+                assert_volume(K.volume(c).unwrap(), 8.0);
+                K.bounding_box(c).unwrap().min
+            })
+            .collect()
+    }
+
+    /// M6-01j case 1: count 4, spacing 12; the last copy is 6 along the arc.
+    #[test]
+    fn spaced_path_pattern_ends_on_the_arc() {
+        let m = spaced_path_mins(4, 12.0);
+        assert_eq!(m.len(), 4);
+        assert_point(m[0], [0.0; 3]);
+        assert_point(m[1], [12.0, 0.0, 0.0]);
+        assert_point(m[2], [24.0, 0.0, 0.0]);
+        assert_point(m[3], [35.6464247, 1.7466439, 0.0]);
+    }
+
+    /// M6-01j case 2: count 4, spacing 15; copy 2 sits on the joint.
+    #[test]
+    fn spaced_path_pattern_with_a_copy_on_the_joint() {
+        let m = spaced_path_mins(4, 15.0);
+        assert_eq!(m.len(), 4);
+        assert_point(m[0], [0.0; 3]);
+        assert_point(m[1], [15.0, 0.0, 0.0]);
+        assert_point(m[2], [30.0, 0.0, 0.0]);
+        assert_point(m[3], [39.9749499, 9.2926280, 0.0]);
+    }
+
+    /// M6-01j case 3: a count of 1 is the box alone.
+    #[test]
+    fn spaced_path_pattern_count_one() {
+        let m = spaced_path_mins(1, 12.0);
+        assert_eq!(m.len(), 1);
+        assert_point(m[0], [0.0; 3]);
+    }
+
+    /// M6-01j case 4.
+    #[test]
+    fn spaced_path_pattern_rejects_bad_inputs() {
+        let b = K.make_box([0.0; 3], [2.0, 2.0, 2.0]).unwrap();
+        let path = line_then_arc_path();
+        for (count, spacing) in [(5, 12.0), (4, 0.0), (4, -1.0), (4, f64::NAN), (0, 12.0)] {
+            let r = K.pattern_path_spacing(&b, &Workplane::XY, &path, count, spacing);
+            assert!(
+                matches!(r, Err(KernelError::InvalidInput(_))),
+                "count {count}, spacing {spacing}"
+            );
+        }
     }
 
     #[test]
