@@ -1,0 +1,93 @@
+{
+  "active_task": null,
+  "artifacts": [
+    {
+      "description": "feat(kernel): path pattern of bodies with a given spacing (M6-01j)",
+      "ref": "6df1737",
+      "task_id": "m6-01j",
+      "type": "commit"
+    }
+  ],
+  "checks": [
+    {
+      "name": "cargo fmt --all --check",
+      "passed": true,
+      "required": true,
+      "task_id": "m6-01j",
+      "type": "lint",
+      "verified": true
+    },
+    {
+      "name": "cargo clippy --workspace --all-targets -- -D warnings",
+      "passed": true,
+      "required": true,
+      "task_id": "m6-01j",
+      "type": "lint",
+      "verified": true
+    },
+    {
+      "name": "cargo test --workspace",
+      "passed": true,
+      "required": true,
+      "task_id": "m6-01j",
+      "type": "test",
+      "verified": true
+    },
+    {
+      "name": "cargo clippy -p swx-kernel --all-targets --features occt -- -D warnings",
+      "passed": true,
+      "required": true,
+      "task_id": "m6-01j",
+      "type": "lint",
+      "verified": true
+    },
+    {
+      "name": "cargo test -p swx-kernel --features occt",
+      "passed": true,
+      "required": true,
+      "task_id": "m6-01j",
+      "type": "test",
+      "verified": true
+    }
+  ],
+  "objective": {
+    "acceptance_criteria": [
+      "`fn pattern_path_spacing(&self, s: &Self::Shape, plane: &Workplane, path: &[Segment2], count: usize, spacing: f64) -> Result<Vec<Self::Shape>, KernelError>` on `Kernel`, documented with the rule above. `s` is unchanged. `pattern_path` and `pattern_path_aligned` keep their signatures and behavior, and their existing tests are unchanged.",
+      "`KernelError::InvalidInput`, checked before the backend: everything `pattern_path` rejects, a `spacing` that is not finite or ≤ 0, and `(count − 1)·spacing` above L + 1e-9.",
+      "With `--features occt` (tolerance 1e-6 on coordinates and 1e-9 relative on volumes): 1. The first case above: 4 copies, each of volume 8, with the bounding-box minimums listed, in that order. 2. The second case above: 4 copies with the bounding-box minimums listed, in that order. 3. Count 1 with spacing 12 gives one copy at (0, 0, 0). 4. The third case, spacing 0, spacing −1, spacing NaN and count 0 each return `InvalidInput`.",
+      "Any new `unsafe` is in `swx-kernel::ffi`, with a comment; any new or changed shim function catches all C++ exceptions, as the others do.",
+      "`cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace` pass, and CI's `swx-kernel (occt)` job passes.",
+      "QA report (FACTORY §6b) posted on the PR."
+    ],
+    "completed_at": "2026-12-04T08:28:48.966455555+00:00",
+    "constraints": [],
+    "created_at": "2026-12-04T08:28:30.889382962+00:00",
+    "description": "M6-01j: swx-kernel: path pattern of bodies with a given spacing between copies",
+    "project_id": "saulitwerx",
+    "scope": "crates/swx-kernel",
+    "status": "completed"
+  },
+  "project_id": "saulitwerx",
+  "recent_actions": [],
+  "task_list": [
+    {
+      "actions_count": 0,
+      "artifacts_count": 1,
+      "checks_count": 5,
+      "estimate": "small",
+      "id": "m6-01j",
+      "status": "completed",
+      "title": "Kernel::pattern_path_spacing with tests (PR #356)",
+      "type": "implement"
+    }
+  ],
+  "tasks": {
+    "active": 0,
+    "blocked": 0,
+    "completed": 1,
+    "planned": 0,
+    "skipped": 0,
+    "total": 1
+  },
+  "think_refs": []
+}
