@@ -818,6 +818,29 @@ pub trait Kernel {
         midplane: bool,
     ) -> Result<Vec<Self::Shape>, KernelError>;
 
+    /// As [`Kernel::pattern_circular_step`], without the copies named in
+    /// `skip` (M6-01p). Copy i is the copy `pattern_circular_step` puts at
+    /// index i; the result is that list without the copies named in `skip`,
+    /// in the same order. The copy that is `s` unmoved can't be skipped:
+    /// index 0 without `midplane`, index ⌊(count − 1)/2⌋ with it. Naming a
+    /// copy twice is the same as naming it once, and an empty `skip` gives
+    /// exactly `pattern_circular_step`. `s` is unchanged.
+    ///
+    /// Everything [`Kernel::pattern_circular_step`] rejects (a count of 0, a
+    /// `step` that is zero or not finite, `(count − 1)·|step|` at or above
+    /// 2π − 1e-12, a bad axis), a skipped copy with `i ≥ count`, and
+    /// skipping the copy that is `s` unmoved are
+    /// [`KernelError::InvalidInput`], checked before the backend.
+    fn pattern_circular_step_skip(
+        &self,
+        s: &Self::Shape,
+        axis: Axis,
+        count: usize,
+        step: f64,
+        midplane: bool,
+        skip: &[usize],
+    ) -> Result<Vec<Self::Shape>, KernelError>;
+
     /// `count` copies of `s` spaced equally along a planar path, each keeping
     /// `s`'s orientation (translation only). The path is a chain of
     /// [`Segment2`] on `plane`, as [`Kernel::sweep`] takes it: from the

@@ -4,7 +4,8 @@
 //! (M6-01c), [`Kernel::pattern_rectangular_dirs`] (M6-01e),
 //! [`Kernel::pattern_rectangular_skip`] (M6-01g) and
 //! [`Kernel::pattern_circular_step`] (M6-01h) and
-//! [`Kernel::pattern_circular_skip`] (M6-01i). Plain
+//! [`Kernel::pattern_circular_skip`] (M6-01i) and
+//! [`Kernel::pattern_circular_step_skip`] (M6-01p). Plain
 //! functions, so they are tested without OCCT; the backend only applies the
 //! resulting rigid transforms. [`Kernel::pattern_path_spacing`] (M6-01j),
 //! [`Kernel::pattern_path_skip`] (M6-01k),
@@ -28,6 +29,7 @@
 //! [`Kernel::pattern_rectangular_skip`]: crate::Kernel::pattern_rectangular_skip
 //! [`Kernel::pattern_circular_step`]: crate::Kernel::pattern_circular_step
 //! [`Kernel::pattern_circular_skip`]: crate::Kernel::pattern_circular_skip
+//! [`Kernel::pattern_circular_step_skip`]: crate::Kernel::pattern_circular_step_skip
 
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
@@ -353,6 +355,29 @@ pub(crate) fn circular_angles_step(
     Ok((axis.origin, dir, angles))
 }
 
+/// As [`circular_angles_step`], without the copies named in `skip`
+/// ([`Kernel::pattern_circular_step_skip`], M6-01p): copy i is the angle at
+/// index i, and the kept angles stay in the same order. Naming a copy twice
+/// is the same as naming it once.
+///
+/// Everything [`circular_angles_step`] rejects, a skipped copy with
+/// `i ≥ count`, and skipping the original (`s` unmoved: index 0 without
+/// `midplane`, `⌊(count − 1)/2⌋` with it) are `InvalidInput`.
+///
+/// [`Kernel::pattern_circular_step_skip`]: crate::Kernel::pattern_circular_step_skip
+#[cfg_attr(not(feature = "occt"), allow(dead_code))]
+pub(crate) fn circular_angles_step_skip(
+    axis: Axis,
+    count: usize,
+    step: f64,
+    midplane: bool,
+    skip: &[usize],
+) -> Result<(Point3, [f64; 3], Vec<f64>), KernelError> {
+    let (origin, dir, angles) = circular_angles_step(axis, count, step, midplane)?;
+    let original = if midplane { (count - 1) / 2 } else { 0 };
+    Ok((origin, dir, drop_skipped_keeping(angles, skip, original)?))
+}
+
 /// Arc length of one path edge: its length for a line, `radius · |sweep|`
 /// for an arc (the arc-length formula `s = rθ`; e.g. Stewart, *Calculus*,
 /// §10.2).
@@ -430,6 +455,16 @@ pub(crate) fn path_offsets_skip(
 /// copy with `k ≥ copies.len()`, and skipping copy 0 (the original, `s`
 /// unmoved), are `InvalidInput`.
 fn drop_skipped<T>(copies: Vec<T>, skip: &[usize]) -> Result<Vec<T>, KernelError> {
+    drop_skipped_keeping(copies, skip, 0)
+}
+
+/// As [`drop_skipped`], with the original (`s` unmoved, which can't be
+/// skipped) at index `original` instead of 0.
+fn drop_skipped_keeping<T>(
+    copies: Vec<T>,
+    skip: &[usize],
+    original: usize,
+) -> Result<Vec<T>, KernelError> {
     let count = copies.len();
     let mut kept = vec![true; count];
     for &k in skip {
@@ -438,10 +473,10 @@ fn drop_skipped<T>(copies: Vec<T>, skip: &[usize]) -> Result<Vec<T>, KernelError
                 "skipped copy {k} is outside the pattern of {count} copies"
             )));
         }
-        if k == 0 {
-            return Err(invalid(
-                "skipped copy 0 is the original, which can't be skipped".to_string(),
-            ));
+        if k == original {
+            return Err(invalid(format!(
+                "skipped copy {k} is the original, which can't be skipped"
+            )));
         }
         kept[k] = false;
     }
@@ -1118,6 +1153,65 @@ mod tests {
         let q = -FRAC_PI_2;
         assert_close(&step_angles(4, q, false), &[0.0, q, 2.0 * q, 3.0 * q]);
         assert_close(&step_angles(3, q, true), &[-q, 0.0, q]);
+    }
+
+    #[test]
+    fn circular_step_skip_drops_named_copies_in_order() {
+        let (q, s) = (FRAC_PI_2, PI / 6.0);
+        let skip = |count, step, mid, k: &[usize]| {
+            circular_angles_step_skip(Z_AXIS, count, step, mid, k).unwrap()
+        };
+        for (count, step, mid) in [(4, q, false), (3, s, true), (4, s, true)] {
+            let all = circular_angles_step(Z_AXIS, count, step, mid).unwrap();
+            assert_eq!(skip(count, step, mid, &[]), all);
+        }
+        // Without midplane: skip 2 leaves 0°, 90°, 270°.
+        let (origin, dir, a) = skip(4, q, false, &[2]);
+        assert_eq!((origin, dir), (Z_AXIS.origin, [0.0, 0.0, 1.0]));
+        assert_close(&a, &[0.0, q, 3.0 * q]);
+        assert_eq!(skip(4, q, false, &[2, 3, 2]), skip(4, q, false, &[2, 3]));
+        assert_close(&skip(4, q, false, &[2, 3]).2, &[0.0, q]);
+        // Midplane, count 3: the original is index 1; skip 0 leaves 0°, 30°.
+        assert_close(&skip(3, s, true, &[0]).2, &[0.0, s]);
+        assert_close(&skip(3, s, true, &[2]).2, &[-s, 0.0]);
+        // Midplane, even count 4: the original is index 1; copy 0 can go.
+        assert_close(&skip(4, s, true, &[0, 3]).2, &[0.0, s]);
+    }
+
+    #[test]
+    fn circular_step_skip_rejects_out_of_range_the_original_and_bad_inputs() {
+        let (q, s) = (FRAC_PI_2, PI / 6.0);
+        let f =
+            |count, step, mid, k: &[usize]| circular_angles_step_skip(Z_AXIS, count, step, mid, k);
+        for r in [
+            f(4, q, false, &[0]),
+            f(4, q, false, &[4]),
+            f(4, q, false, &[2, 0]),
+            f(3, s, true, &[1]),
+            f(4, s, true, &[1]),
+            f(3, s, true, &[3]),
+            f(1, q, true, &[0]),
+            f(0, q, false, &[]),
+            f(3, 0.0, false, &[]),
+            f(3, f64::NAN, true, &[]),
+            f(5, q, false, &[]),
+            circular_angles_step_skip(
+                Axis {
+                    dir: [0.0; 3],
+                    ..Z_AXIS
+                },
+                3,
+                s,
+                false,
+                &[1],
+            ),
+        ] {
+            assert!(matches!(r, Err(KernelError::InvalidInput(_))), "{r:?}");
+        }
+        assert_eq!(
+            message(f(3, s, true, &[1])),
+            "skipped copy 1 is the original, which can't be skipped"
+        );
     }
 
     #[test]
