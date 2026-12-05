@@ -896,6 +896,28 @@ pub trait Kernel {
         spacing: f64,
     ) -> Result<Vec<Self::Shape>, KernelError>;
 
+    /// As [`Kernel::pattern_path_spacing`], without the copies named in
+    /// `skip` (M6-01n). Copy k is the copy `pattern_path_spacing` puts at
+    /// index k; the result is that list without the copies named in `skip`,
+    /// in the same order. Copy 0 (`s` unmoved) can't be skipped. Naming a
+    /// copy twice is the same as naming it once, and an empty `skip` gives
+    /// exactly `pattern_path_spacing`. `s` is unchanged.
+    ///
+    /// Everything [`Kernel::pattern_path_spacing`] rejects (the path and
+    /// plane checks, a count of 0, a `spacing` that is not finite or ≤ 0,
+    /// and `(count − 1)·spacing` above the path's length L plus 1e-9), a
+    /// skipped copy with `k ≥ count`, and skipping copy 0 are
+    /// [`KernelError::InvalidInput`], checked before the backend.
+    fn pattern_path_spacing_skip(
+        &self,
+        s: &Self::Shape,
+        plane: &Workplane,
+        path: &[Segment2],
+        count: usize,
+        spacing: f64,
+        skip: &[usize],
+    ) -> Result<Vec<Self::Shape>, KernelError>;
+
     /// As [`Kernel::pattern_path_aligned`] (copy k is `s` rotated about the
     /// axis through `P(0)` along `plane.normal` by `θ(sₖ) − θ(0)`, then
     /// translated by `P(sₖ) − P(0)`; where two segments meet exactly at a
