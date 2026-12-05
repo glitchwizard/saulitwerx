@@ -9,10 +9,12 @@
 //! resulting rigid transforms. [`Kernel::pattern_path_spacing`] (M6-01j),
 //! [`Kernel::pattern_path_skip`] (M6-01k),
 //! [`Kernel::pattern_path_aligned_spacing`] (M6-01l),
-//! [`Kernel::pattern_path_aligned_skip`] (M6-01m) and
-//! [`Kernel::pattern_path_spacing_skip`] (M6-01n) work the same way.
+//! [`Kernel::pattern_path_aligned_skip`] (M6-01m),
+//! [`Kernel::pattern_path_spacing_skip`] (M6-01n) and
+//! [`Kernel::pattern_path_aligned_spacing_skip`] (M6-01o) work the same way.
 //!
 //! [`Kernel::pattern_path_aligned_skip`]: crate::Kernel::pattern_path_aligned_skip
+//! [`Kernel::pattern_path_aligned_spacing_skip`]: crate::Kernel::pattern_path_aligned_spacing_skip
 //! [`Kernel::pattern_path_spacing_skip`]: crate::Kernel::pattern_path_spacing_skip
 //! [`Kernel::pattern_path_spacing`]: crate::Kernel::pattern_path_spacing
 //! [`Kernel::pattern_path_skip`]: crate::Kernel::pattern_path_skip
@@ -685,6 +687,28 @@ pub(crate) fn path_aligned_placements_spacing(
         })
         .collect();
     Ok((start, prepared.normal, copies))
+}
+
+/// As [`path_aligned_placements_spacing`], without the copies named in
+/// `skip` ([`Kernel::pattern_path_aligned_spacing_skip`], M6-01o): copy k is
+/// the placement at index k, and the kept placements stay in the same
+/// order. Naming a copy twice is the same as naming it once.
+///
+/// Everything [`path_aligned_placements_spacing`] rejects, a skipped copy
+/// with `k ≥ count`, and skipping copy 0 (the original, `s` unmoved) are
+/// `InvalidInput`.
+///
+/// [`Kernel::pattern_path_aligned_spacing_skip`]: crate::Kernel::pattern_path_aligned_spacing_skip
+#[cfg_attr(not(feature = "occt"), allow(dead_code))]
+pub(crate) fn path_aligned_placements_spacing_skip(
+    plane: &Workplane,
+    path: &[Segment2],
+    count: usize,
+    spacing: f64,
+    skip: &[usize],
+) -> Result<(Point3, [f64; 3], Vec<AlignedCopy>), KernelError> {
+    let (origin, dir, copies) = path_aligned_placements_spacing(plane, path, count, spacing)?;
+    Ok((origin, dir, drop_skipped(copies, skip)?))
 }
 
 /// `a` reduced to (−π, π].
@@ -1390,6 +1414,46 @@ mod tests {
             path_offsets_spacing_skip(&xy, &path, 4, -1.0, &[]),
             path_offsets_spacing_skip(&xy, &path, 4, f64::NAN, &[]),
             path_offsets_spacing_skip(&xy, &[], 4, 15.0, &[1]),
+        ] {
+            assert!(matches!(r, Err(KernelError::InvalidInput(_))), "{r:?}");
+        }
+    }
+
+    #[test]
+    fn aligned_spacing_skip_drops_named_copies_in_order() {
+        let xy = Workplane::XY;
+        let path = line_then_arc();
+        let all = path_aligned_placements_spacing(&xy, &path, 4, 15.0).unwrap();
+        let skip =
+            |s: &[usize]| path_aligned_placements_spacing_skip(&xy, &path, 4, 15.0, s).unwrap();
+        assert_eq!(skip(&[]), all);
+        let (origin, dir, one) = skip(&[2]);
+        assert_eq!((origin, dir), (all.0, all.1));
+        assert_eq!(one, vec![all.2[0], all.2[1], all.2[3]]);
+        assert_eq!(skip(&[1, 3]).2, vec![all.2[0], all.2[2]]);
+        assert_eq!(skip(&[3, 1, 3]), skip(&[1, 3]));
+        assert_eq!(skip(&[1, 2, 3]).2, vec![(0.0, [0.0; 3])]);
+    }
+
+    #[test]
+    fn aligned_spacing_skip_rejects_out_of_range_the_original_and_bad_inputs() {
+        let xy = Workplane::XY;
+        let path = line_then_arc();
+        let f = |count, spacing, s: &[usize]| {
+            path_aligned_placements_spacing_skip(&xy, &path, count, spacing, s)
+        };
+        for r in [
+            f(4, 15.0, &[0]),
+            f(4, 15.0, &[4]),
+            f(4, 15.0, &[2, 0]),
+            f(1, 15.0, &[1]),
+            f(0, 15.0, &[]),
+            f(5, 12.0, &[]),
+            f(4, 0.0, &[]),
+            f(4, -1.0, &[]),
+            f(4, f64::NAN, &[]),
+            f(4, f64::INFINITY, &[]),
+            path_aligned_placements_spacing_skip(&xy, &[], 4, 15.0, &[1]),
         ] {
             assert!(matches!(r, Err(KernelError::InvalidInput(_))), "{r:?}");
         }
