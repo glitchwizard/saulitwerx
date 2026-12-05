@@ -877,6 +877,25 @@ pub trait Kernel {
         count: usize,
     ) -> Result<Vec<Self::Shape>, KernelError>;
 
+    /// As [`Kernel::pattern_path_aligned`], without the copies named in
+    /// `skip` (M6-01m). Copy k is the copy `pattern_path_aligned` puts at
+    /// index k; the result is that list without the copies named in `skip`,
+    /// in the same order. Copy 0 (`s` unmoved) can't be skipped. Naming a
+    /// copy twice is the same as naming it once, and an empty `skip` gives
+    /// exactly `pattern_path_aligned`. `s` is unchanged.
+    ///
+    /// Everything [`Kernel::pattern_path_aligned`] rejects, a skipped copy
+    /// with `k ≥ count`, and skipping copy 0 are
+    /// [`KernelError::InvalidInput`], checked before the backend.
+    fn pattern_path_aligned_skip(
+        &self,
+        s: &Self::Shape,
+        plane: &Workplane,
+        path: &[Segment2],
+        count: usize,
+        skip: &[usize],
+    ) -> Result<Vec<Self::Shape>, KernelError>;
+
     /// As [`Kernel::pattern_path`] (same path, translation only, copy k is
     /// `s` translated by `P(sₖ) − P(0)`), but given the distance between
     /// neighboring copies, measured along the path (M6-01j): `sₖ =
