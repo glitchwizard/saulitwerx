@@ -1280,6 +1280,27 @@ impl Kernel for OcctKernel {
             .collect()
     }
 
+    fn pattern_circular_step_skip(
+        &self,
+        s: &OcctShape,
+        axis: Axis,
+        count: usize,
+        step: f64,
+        midplane: bool,
+        skip: &[usize],
+    ) -> Result<Vec<OcctShape>, KernelError> {
+        let (origin, dir, angles) =
+            crate::pattern::circular_angles_step_skip(axis, count, step, midplane, skip)?;
+        angles
+            .into_iter()
+            .map(|angle| {
+                ffi::transform(&s.0, Transform::Rotate { origin, dir, angle })
+                    .map(OcctShape)
+                    .ok_or_else(|| backend("pattern_circular_step_skip"))
+            })
+            .collect()
+    }
+
     fn pattern_path(
         &self,
         s: &OcctShape,
@@ -6134,6 +6155,80 @@ mod tests {
             K.pattern_circular_skip(&cyl, z, 0, 2.0 * PI, &[]),
             K.pattern_circular_skip(&cyl, z, 3, 7.0, &[1]),
             K.pattern_circular_skip(&cyl, zero_dir, 3, PI, &[1]),
+        ] {
+            assert!(matches!(r, Err(KernelError::InvalidInput(_))));
+        }
+    }
+
+    /// M6-01p cases 1 and 2: circular pattern by step angle, skipped copies.
+    #[test]
+    fn circular_step_pattern_skip_leaves_out_named_copies() {
+        let (cyl, z, _) = midplane_fixture();
+        // Case 1: count 4, step π/2, no midplane, skip 2.
+        let copies = K
+            .pattern_circular_step_skip(&cyl, z, 4, PI / 2.0, false, &[2])
+            .unwrap();
+        assert_eq!(copies.len(), 3);
+        for c in &copies {
+            assert_volume(K.volume(c).unwrap(), 20.0 * PI);
+        }
+        let centers = copy_centers(&copies);
+        assert_point(centers[0], [20.0, 0.0, 2.5]);
+        assert_point(centers[1], [0.0, 20.0, 2.5]);
+        assert_point(centers[2], [0.0, -20.0, 2.5]);
+        // Case 2: count 3, step π/6, midplane, skip 0 (the original is 1).
+        let copies = K
+            .pattern_circular_step_skip(&cyl, z, 3, PI / 6.0, true, &[0])
+            .unwrap();
+        assert_eq!(copies.len(), 2);
+        let centers = copy_centers(&copies);
+        assert_point(centers[0], [20.0, 0.0, 2.5]);
+        assert_point(centers[1], [17.320_508_1, 10.0, 2.5]);
+        // The input is unchanged.
+        assert_point(
+            copy_centers(std::slice::from_ref(&cyl))[0],
+            [20.0, 0.0, 2.5],
+        );
+    }
+
+    /// M6-01p: an empty skip is `pattern_circular_step`; duplicates count once.
+    #[test]
+    fn circular_step_pattern_skip_empty_and_duplicates() {
+        let (cyl, z, _) = midplane_fixture();
+        for (count, step, mid) in [
+            (4, PI / 2.0, false),
+            (3, PI / 6.0, true),
+            (4, PI / 6.0, true),
+        ] {
+            let all = K.pattern_circular_step(&cyl, z, count, step, mid).unwrap();
+            let none = K
+                .pattern_circular_step_skip(&cyl, z, count, step, mid, &[])
+                .unwrap();
+            assert_same_boxes(&none, &all);
+        }
+        let messy = K
+            .pattern_circular_step_skip(&cyl, z, 4, PI / 2.0, false, &[2, 3, 2])
+            .unwrap();
+        let clean = K
+            .pattern_circular_step_skip(&cyl, z, 4, PI / 2.0, false, &[2, 3])
+            .unwrap();
+        assert_eq!(messy.len(), 2);
+        assert_same_boxes(&messy, &clean);
+    }
+
+    /// M6-01p case 4, plus what `pattern_circular_step` rejects.
+    #[test]
+    fn circular_step_pattern_skip_rejects_the_original_and_bad_inputs() {
+        let (cyl, z, _) = midplane_fixture();
+        let zero_dir = Axis { dir: [0.0; 3], ..z };
+        for r in [
+            K.pattern_circular_step_skip(&cyl, z, 4, PI / 2.0, false, &[0]),
+            K.pattern_circular_step_skip(&cyl, z, 4, PI / 2.0, false, &[4]),
+            K.pattern_circular_step_skip(&cyl, z, 3, PI / 6.0, true, &[1]),
+            K.pattern_circular_step_skip(&cyl, z, 0, PI / 2.0, false, &[]),
+            K.pattern_circular_step_skip(&cyl, z, 5, PI / 2.0, false, &[]),
+            K.pattern_circular_step_skip(&cyl, z, 3, 0.0, false, &[]),
+            K.pattern_circular_step_skip(&cyl, zero_dir, 3, PI / 6.0, false, &[1]),
         ] {
             assert!(matches!(r, Err(KernelError::InvalidInput(_))));
         }
