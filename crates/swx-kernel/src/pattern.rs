@@ -8,10 +8,12 @@
 //! functions, so they are tested without OCCT; the backend only applies the
 //! resulting rigid transforms. [`Kernel::pattern_path_spacing`] (M6-01j),
 //! [`Kernel::pattern_path_skip`] (M6-01k),
-//! [`Kernel::pattern_path_aligned_spacing`] (M6-01l) and
-//! [`Kernel::pattern_path_aligned_skip`] (M6-01m) work the same way.
+//! [`Kernel::pattern_path_aligned_spacing`] (M6-01l),
+//! [`Kernel::pattern_path_aligned_skip`] (M6-01m) and
+//! [`Kernel::pattern_path_spacing_skip`] (M6-01n) work the same way.
 //!
 //! [`Kernel::pattern_path_aligned_skip`]: crate::Kernel::pattern_path_aligned_skip
+//! [`Kernel::pattern_path_spacing_skip`]: crate::Kernel::pattern_path_spacing_skip
 //! [`Kernel::pattern_path_spacing`]: crate::Kernel::pattern_path_spacing
 //! [`Kernel::pattern_path_skip`]: crate::Kernel::pattern_path_skip
 //! [`Kernel::pattern_path_aligned_spacing`]: crate::Kernel::pattern_path_aligned_spacing
@@ -509,6 +511,46 @@ pub(crate) fn path_offsets_spacing(
             let q = prepared.point_3d(point_on_edge(&edges[i], lengths[i], rest));
             [0, 1, 2].map(|j| q[j] - start[j])
         })
+        .collect())
+}
+
+/// As [`path_offsets_spacing`], without the copies named in `skip`
+/// ([`Kernel::pattern_path_spacing_skip`], M6-01n): copy k is the offset at
+/// index k, and the kept offsets stay in the same order. Naming a copy twice
+/// is the same as naming it once.
+///
+/// Everything [`path_offsets_spacing`] rejects, a skipped copy with
+/// `k ≥ count`, and skipping copy 0 (the original, `s` unmoved) are
+/// `InvalidInput`.
+///
+/// [`Kernel::pattern_path_spacing_skip`]: crate::Kernel::pattern_path_spacing_skip
+#[cfg_attr(not(feature = "occt"), allow(dead_code))]
+pub(crate) fn path_offsets_spacing_skip(
+    plane: &Workplane,
+    path: &[Segment2],
+    count: usize,
+    spacing: f64,
+    skip: &[usize],
+) -> Result<Vec<[f64; 3]>, KernelError> {
+    let offsets = path_offsets_spacing(plane, path, count, spacing)?;
+    let mut kept = vec![true; count];
+    for &k in skip {
+        if k >= count {
+            return Err(invalid(format!(
+                "skipped copy {k} is outside the pattern of {count} copies"
+            )));
+        }
+        if k == 0 {
+            return Err(invalid(
+                "skipped copy 0 is the original, which can't be skipped".to_string(),
+            ));
+        }
+        kept[k] = false;
+    }
+    Ok(offsets
+        .into_iter()
+        .zip(kept)
+        .filter_map(|(offset, keep)| keep.then_some(offset))
         .collect())
 }
 
@@ -1318,6 +1360,39 @@ mod tests {
         // Within the tolerance past the end still counts as on the path.
         let o = path_offsets_spacing(&xy, &line_then_arc(), 2, l + 0.5e-9).unwrap();
         assert_offset(o[1], [40.0, 10.0, 0.0]);
+    }
+
+    #[test]
+    fn spacing_skip_drops_named_copies_in_order() {
+        let xy = Workplane::XY;
+        let path = line_then_arc();
+        let all = path_offsets_spacing(&xy, &path, 4, 15.0).unwrap();
+        let skip = |s: &[usize]| path_offsets_spacing_skip(&xy, &path, 4, 15.0, s).unwrap();
+        assert_eq!(skip(&[]), all);
+        assert_eq!(skip(&[2]), vec![all[0], all[1], all[3]]);
+        assert_eq!(skip(&[1, 3]), vec![all[0], all[2]]);
+        assert_eq!(skip(&[3, 1, 3]), skip(&[1, 3]));
+        assert_eq!(skip(&[1, 2, 3]), vec![[0.0; 3]]);
+    }
+
+    #[test]
+    fn spacing_skip_rejects_out_of_range_the_original_and_bad_inputs() {
+        let xy = Workplane::XY;
+        let path = line_then_arc();
+        for r in [
+            path_offsets_spacing_skip(&xy, &path, 4, 15.0, &[0]),
+            path_offsets_spacing_skip(&xy, &path, 4, 15.0, &[4]),
+            path_offsets_spacing_skip(&xy, &path, 4, 15.0, &[2, 0]),
+            path_offsets_spacing_skip(&xy, &path, 1, 15.0, &[1]),
+            path_offsets_spacing_skip(&xy, &path, 0, 15.0, &[]),
+            path_offsets_spacing_skip(&xy, &path, 5, 12.0, &[]),
+            path_offsets_spacing_skip(&xy, &path, 4, 0.0, &[]),
+            path_offsets_spacing_skip(&xy, &path, 4, -1.0, &[]),
+            path_offsets_spacing_skip(&xy, &path, 4, f64::NAN, &[]),
+            path_offsets_spacing_skip(&xy, &[], 4, 15.0, &[1]),
+        ] {
+            assert!(matches!(r, Err(KernelError::InvalidInput(_))), "{r:?}");
+        }
     }
 
     #[test]
