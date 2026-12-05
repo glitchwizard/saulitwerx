@@ -363,6 +363,74 @@ let turned = k.pattern_path_aligned_spacing(&slot, &xy, &path, 6, 15.0)?;
 
 #tip(title: [How many copies fit?])[With a spacing, the most copies that fit on a path of length L are ⌊L ÷ spacing⌋ + 1: on the 101.42 mm path, 15 mm apart, that is 6 + 1 = 7. A copy may land exactly on the path's end.]
 
+== Leave copies out of any ring or path pattern <sec-pattern-gaps-all>
+
+#idx("pattern, skipped copies")
+@sec-pattern-gaps left copies out of the two plainest patterns: a ring over a total angle, and a path pattern that keeps the body's direction. Every other circular and path pattern can leave copies out too: a ring given the angle between copies, centered or not; a path pattern that turns with the path; and both path patterns given a spacing.
+
+The rule for naming copies is the same everywhere: a copy's number, k, is its place in the same pattern with nothing left out, counted from 0. The copies that are left keep their places and their order.
+
+One thing changes with midplane. A centered ring starts at the copy furthest round one way, not at the original, so copy 0 is the first copy of the fan and the original is in the middle: copy ⌊(count − 1) ÷ 2⌋, which is copy 3 of 7. That copy can't be skipped, and copy 0 can. Without midplane, as everywhere else, the original is copy 0.
+
+#tip(title: [Find the numbers first])[To see which copy is which, make the pattern once without gaps and print where each copy lands, as the sample's first `fan` line does. Then name the ones you don't want. An empty list leaves nothing out, and naming a copy twice is the same as naming it once.]
+
+#image-row(
+  (
+    // cargo run -p swx-kernel --features occt --example pattern_gap_options -- shapes
+    // swx-qa render --step shapes/<name>.step --size 900x700 -o docs/manual/img/<name>.png
+    ("img/pattern-fan-gaps.png", "Centered fan, two gaps", "A round flange with five bolt holes in an arc near one edge: a middle hole, a gap on each side of it, then two holes at each end"),
+    ("img/pattern-aligned-gap.png", "Following the path, one gap", "A square plate with six slots in an L-shaped row; the slots on the second leg lie along it, and there is no slot on the bend"),
+  ),
+  caption: [Left: seven bolt holes 20° apart, centered on the top hole, with copies 2 and 4, the holes either side of the top one, left out. Right: the seven slots of @fig-path-pattern that turn with the path, with copy 3, the one on the bend, left out.],
+) <fig-pattern-gaps-all>
+
+#task-intro(
+  goal: [Leave gaps in a centered fan of bolt holes, in a row of slots that turns with its path, and in slots spaced 15 mm apart, in both styles.],
+  needs: [Saulitwerx built with OpenCascade, and `swx-qa` built with it too (@ch-install).],
+  time: [5 minutes.],
+)
+
+#steps(
+  [#block(breakable: false)[Run the sample program, and tell it to save its parts in a folder called `shapes`:
+  #term-block("cargo run -p swx-kernel --features occt --example pattern_gap_options -- shapes")
+  It prints where the copies landed for each pattern and how much of each part is left, three errors on purpose, then the files it wrote:]
+  #term-block(label: "Output", "fan of 7, 20° apart, midplane: 30° 50° 70° 90° 110° 130° 150°\ncopies 2 and 4 skipped: 30° 50° 90° 130° 150°\nflange 38201.77 mm³\nfollowing the path, copy 3 skipped: 6 copies\n  (10.0,15.0) 8.0×3.0\n  (26.9,15.0) 8.0×3.0\n  (43.8,15.0) 8.0×3.0\n  (65.0,36.2) 3.0×8.0\n  (65.0,53.1) 3.0×8.0\n  (65.0,70.0) 3.0×8.0\nplate 31280.00 mm³\n15 mm apart, copies 3 and 4 skipped: 4 copies\n  (10.0,15.0) 8.0×3.0\n  (25.0,15.0) 8.0×3.0\n  (40.0,15.0) 8.0×3.0\n  (65.0,43.6) 8.0×3.0\nplate 31520.00 mm³\n15 mm apart, following the path, copies 3 and 4 skipped: 4 copies\n  (10.0,15.0) 8.0×3.0\n  (25.0,15.0) 8.0×3.0\n  (40.0,15.0) 8.0×3.0\n  (65.0,43.6) 3.0×8.0\nplate 31520.00 mm³\nskip copy 3 of the fan -> error: invalid input: skipped copy 3 is the\n    original, which can't be skipped\nskip copy 0 along the path -> error: invalid input: skipped copy 0 is the\n    original, which can't be skipped\nskip copy 6 of 6 -> error: invalid input: skipped copy 6 is outside the\n    pattern of 6 copies\n…  (the geometry engine's file reports)\nwrote shapes/pattern-fan-gaps.step\nwrote shapes/pattern-aligned-gap.step\nwrote shapes/pattern-spaced-gaps.step\nwrote shapes/pattern-spaced-aligned-gaps.step")
+  Three long lines are wrapped here to fit the page.],
+  [Read the two `fan` lines. The first shows the whole fan: seven holes 20° apart, centered on the original at the top, 90°, so they run from 30° to 150°. Copy 0 is the hole at 30°. The second line is the same fan without copies 2 and 4, at 70° and 110°: the original now has a gap on each side. Each hole takes 402.12 mm³ from the flange: 40212.39 − 5 × 402.12 = 38201.77 mm³.],
+  [Read the `following the path` lines. They are the seven turned slots of @sec-pattern-path without copy 3, the one on the bend. The three on the second straight are still turned a quarter turn: 3.0 × 8.0 mm.],
+  [Read the two `15 mm apart` blocks. They are the six slots of @sec-pattern-gaps without copies 3 and 4, the two on the bend. The four that are left keep their places, so the last is still 75 mm along the path, at (65.0, 43.6). Only its turn differs between the two styles. The plate loses four slots: 32000 − 4 × 120 = 31520 mm³.],
+  [Read the errors. They are caught before the geometry engine is called, and nothing is made. In the centered fan, copy 3 is the original, so it can't be skipped. Along a path the original is copy 0, and six copies end at copy 5.],
+  [#block(breakable: false)[Draw the flange:
+  #term-block("target/release/swx-qa render --step shapes/pattern-fan-gaps.step -o fan.png")
+  Open `fan.png`. You should see the left-hand flange of @fig-pattern-gaps-all. Draw the other files the same way.]],
+)
+
+#result[A centered fan of bolt holes with a gap either side of the top one, and rows of slots with their bends left clear, by count and by spacing, in both styles.]
+
+#block(breakable: false)[
+=== How the sample is built
+
+The program is `crates/swx-kernel/examples/pattern_gap_options.rs`. Each call takes the same values as the pattern it leaves copies out of, then the list of copies to skip. `pattern_circular_step_skip` follows `pattern_circular_step`, with the step in radians and the midplane choice:
+
+```rust
+let step = 20f64.to_radians();
+let fan = k.pattern_circular_step_skip(&bolt, z, 7, step, true, &[2, 4])?;
+```
+]
+
+#block(breakable: false)[
+#set par(justify: false)
+The three path calls follow `pattern_path_aligned`, `pattern_path_spacing` and `pattern_path_aligned_spacing`. The plate, slot and path are those of @sec-pattern-path:
+
+```rust
+let aligned = k.pattern_path_aligned_skip(&slot, &xy, &path, 7, &[3])?;
+let spaced =
+    k.pattern_path_spacing_skip(&slot, &xy, &path, 6, 15.0, &[3, 4])?;
+let turned =
+    k.pattern_path_aligned_spacing_skip(&slot, &xy, &path, 6, 15.0, &[3, 4])?;
+```
+]
+
 == Split a body with a plane <sec-split>
 
 A split needs the body and the #term(key: "split plane")[split plane], a `Workplane`. As for a mirror, Saulitwerx uses the plane's origin and its normal, and ignores its X direction. The plane has no edges: it reaches as far as the body does.
@@ -481,7 +549,7 @@ let circled = k.split_faces_by_face(&block, &post, side)?;
 - *A number that isn't a number.* #raw("invalid input: pattern spacing 1 must be finite, got [NaN]"). The same message names `mirror plane origin`, `pattern axis origin` or a direction when one of those holds an infinite value or NaN, usually the result of a division by zero earlier in your program.
 - *An angle in degrees.* #raw("invalid input: pattern total angle must be in (0, 2π] radians, got 6.981317007977318"). The total angle is in radians: 360° is 2π, about 6.283. Convert with `to_radians()`. An angle of 0 or less is refused too.
 - *Skipping the original, or a copy that isn't there.* #raw("invalid input: skipped copy (0, 0) is the original, which can't be skipped"), or #raw("skipped copy (7, 0) is outside the 7 × 4 pattern"). Places count from 0, so a row of 7 ends at 6. With midplane, the original is the middle copy, not `(0, 0)` (@sec-pattern-options).
-- *Skipping copy 0, or a copy past the end, round an axis or along a path.* #raw("invalid input: skipped copy 0 is the original, which can't be skipped"), or #raw("skipped copy 8 is outside the pattern of 8 copies"). Copies count from 0, so a ring of 8 ends at copy 7 (@sec-pattern-gaps).
+- *Skipping the original, or a copy past the end, round an axis or along a path.* #raw("invalid input: skipped copy 0 is the original, which can't be skipped"), or #raw("skipped copy 8 is outside the pattern of 8 copies"). Copies count from 0, so a ring of 8 ends at copy 7 (@sec-pattern-gaps). In a centered ring the original is the middle copy, such as copy 3 of 7, and copy 0 is the first of the fan (@sec-pattern-gaps-all).
 - *A path spacing of zero, or too many copies for the path.* #raw("invalid input: pattern spacing must be finite and > 0, got 0"), or #raw("pattern copies span 105 along the path, which is only 101.41592653589794 long"). Use fewer copies or a smaller spacing, or spread them over the whole path with `pattern_path`.
 - *A step angle of zero, or one that goes all the way round.* #raw("invalid input: pattern step angle must be finite and non-zero, got 0"), or #raw("pattern copies span 6.283185307179586 radians; (count − 1)·|step| must be below 2π"). Five copies 90° apart would put the last on the first: use four, or a smaller step.
 - *Expecting a midplane pattern with an even count to be balanced.* There is no middle copy, so the extra one goes on the positive side. Use an odd count for an even spread, or turn the direction round.

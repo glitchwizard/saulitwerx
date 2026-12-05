@@ -182,6 +182,12 @@
 
 = What's new
 
+== 2026-12-05: gaps in every ring and path pattern
+
+- *New for developers:* leave chosen copies out of the remaining circular and path patterns: a ring given the angle between copies, centered or not; a path pattern that turns with the path; and path patterns given a spacing, in both styles (@sec-pattern-gaps-all).
+- *Pictures:* a centered fan of bolt holes with a gap either side of the top one; a row of slots that turns with its path, with the bend left clear.
+- Reference: a new sample and four new pattern calls: `pattern_circular_step_skip`, `pattern_path_aligned_skip`, `pattern_path_spacing_skip` and `pattern_path_aligned_spacing_skip`. Help: which copy is the original in a centered ring, and the new calls' kernel failures. Sections 15.8 to 15.10 moved down one.
+
 == 2026-12-04: gaps in a ring or a path, and spacing along a path
 
 - *New for developers:* leave chosen copies out of a circular pattern or a path pattern, such as a gap in a bolt circle for a lug, or no slot where a row crosses a rib (@sec-pattern-gaps).
