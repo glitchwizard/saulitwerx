@@ -1,0 +1,93 @@
+{
+  "active_task": null,
+  "artifacts": [
+    {
+      "description": "feat(kernel): aligned path pattern with a given spacing and skipped copies (M6-01o)",
+      "ref": "f1a41a2",
+      "task_id": "m6-01o",
+      "type": "commit"
+    }
+  ],
+  "checks": [
+    {
+      "name": "cargo fmt --all --check",
+      "passed": true,
+      "required": true,
+      "task_id": "m6-01o",
+      "type": "lint",
+      "verified": true
+    },
+    {
+      "name": "cargo clippy --workspace --all-targets -- -D warnings",
+      "passed": true,
+      "required": true,
+      "task_id": "m6-01o",
+      "type": "lint",
+      "verified": true
+    },
+    {
+      "name": "cargo test --workspace",
+      "passed": true,
+      "required": true,
+      "task_id": "m6-01o",
+      "type": "test",
+      "verified": true
+    },
+    {
+      "name": "cargo clippy -p swx-kernel --all-targets --features occt -- -D warnings",
+      "passed": true,
+      "required": true,
+      "task_id": "m6-01o",
+      "type": "lint",
+      "verified": true
+    },
+    {
+      "name": "cargo test -p swx-kernel --features occt",
+      "passed": true,
+      "required": true,
+      "task_id": "m6-01o",
+      "type": "test",
+      "verified": true
+    }
+  ],
+  "objective": {
+    "acceptance_criteria": [
+      "`fn pattern_path_aligned_spacing_skip(&self, s: &Self::Shape, plane: &Workplane, path: &[Segment2], count: usize, spacing: f64, skip: &[usize]) -> Result<Vec<Self::Shape>, KernelError>` on `Kernel`, documented with the rule above. `s` is unchanged. With an empty `skip`, the result is the same as `pattern_path_aligned_spacing` (same order, same bounding boxes within 1e-9). `pattern_path_aligned_spacing` keeps its signature and behavior, and its existing tests are unchanged.",
+      "`KernelError::InvalidInput`, checked before the backend: everything `pattern_path_aligned_spacing` rejects (the path and plane checks, count 0, a `spacing` that is not finite or ≤ 0, `(count − 1)·spacing` above L + 1e-9), a skipped copy with k ≥ count, and skipping copy 0.",
+      "With `--features occt` (tolerance 1e-6 on coordinates and 1e-9 relative on volumes): 1. The first case above: 3 copies, each of volume 8, with the bounding-box centers listed, in that order. 2. The second case above: 2 copies with the bounding-box centers listed, in that order. 3. With count 4, spacing 15, `skip = [3, 1, 3]` gives the same copies (order and bounding boxes) as `skip = [1, 3]`. 4. With count 4, spacing 15, skip 0 and skip 4 each return `InvalidInput`; so does count 5, spacing 12 with an empty `skip`.",
+      "Any new `unsafe` is in `swx-kernel::ffi`, with a comment; any new or changed shim function catches all C++ exceptions, as the others do.",
+      "`cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace` pass, and CI's `swx-kernel (occt)` job passes.",
+      "QA report (FACTORY §6b) posted on the PR."
+    ],
+    "completed_at": "2026-12-05T10:22:56.028809964+00:00",
+    "constraints": [],
+    "created_at": "2026-12-05T10:22:36.477576853+00:00",
+    "description": "M6-01o: swx-kernel: path pattern of bodies aligned to the path with a given spacing and skipped copies",
+    "project_id": "saulitwerx",
+    "scope": "",
+    "status": "completed"
+  },
+  "project_id": "saulitwerx",
+  "recent_actions": [],
+  "task_list": [
+    {
+      "actions_count": 0,
+      "artifacts_count": 1,
+      "checks_count": 5,
+      "estimate": "small",
+      "id": "m6-01o",
+      "status": "completed",
+      "title": "Implement and verify pattern_path_aligned_spacing_skip (PR #371)",
+      "type": "implement"
+    }
+  ],
+  "tasks": {
+    "active": 0,
+    "blocked": 0,
+    "completed": 1,
+    "planned": 0,
+    "skipped": 0,
+    "total": 1
+  },
+  "think_refs": []
+}
