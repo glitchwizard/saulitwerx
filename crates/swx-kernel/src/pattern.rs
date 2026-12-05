@@ -8,9 +8,11 @@
 //! functions, so they are tested without OCCT; the backend only applies the
 //! resulting rigid transforms. [`Kernel::pattern_path_spacing`] (M6-01j),
 //! [`Kernel::pattern_path_skip`] (M6-01k),
-//! [`Kernel::pattern_path_aligned_spacing`] (M6-01l) and
+//! [`Kernel::pattern_path_aligned_spacing`] (M6-01l),
+//! [`Kernel::pattern_path_aligned_skip`] (M6-01m) and
 //! [`Kernel::pattern_path_spacing_skip`] (M6-01n) work the same way.
 //!
+//! [`Kernel::pattern_path_aligned_skip`]: crate::Kernel::pattern_path_aligned_skip
 //! [`Kernel::pattern_path_spacing_skip`]: crate::Kernel::pattern_path_spacing_skip
 //! [`Kernel::pattern_path_spacing`]: crate::Kernel::pattern_path_spacing
 //! [`Kernel::pattern_path_skip`]: crate::Kernel::pattern_path_skip
@@ -418,7 +420,15 @@ pub(crate) fn path_offsets_skip(
     count: usize,
     skip: &[usize],
 ) -> Result<Vec<[f64; 3]>, KernelError> {
-    let offsets = path_offsets(plane, path, count)?;
+    drop_skipped(path_offsets(plane, path, count)?, skip)
+}
+
+/// `copies` (copy k at index k) without the copies named in `skip`, in the
+/// same order. Naming a copy twice is the same as naming it once. A skipped
+/// copy with `k ≥ copies.len()`, and skipping copy 0 (the original, `s`
+/// unmoved), are `InvalidInput`.
+fn drop_skipped<T>(copies: Vec<T>, skip: &[usize]) -> Result<Vec<T>, KernelError> {
+    let count = copies.len();
     let mut kept = vec![true; count];
     for &k in skip {
         if k >= count {
@@ -433,10 +443,10 @@ pub(crate) fn path_offsets_skip(
         }
         kept[k] = false;
     }
-    Ok(offsets
+    Ok(copies
         .into_iter()
         .zip(kept)
-        .filter_map(|(offset, keep)| keep.then_some(offset))
+        .filter_map(|(copy, keep)| keep.then_some(copy))
         .collect())
 }
 
@@ -609,6 +619,27 @@ pub(crate) fn path_aligned_placements(
         })
         .collect();
     Ok((start, prepared.normal, copies))
+}
+
+/// As [`path_aligned_placements`], without the copies named in `skip`
+/// ([`Kernel::pattern_path_aligned_skip`], M6-01m): copy k is the placement
+/// at index k, and the kept placements stay in the same order. Naming a
+/// copy twice is the same as naming it once.
+///
+/// Everything [`path_aligned_placements`] rejects, a skipped copy with
+/// `k ≥ count`, and skipping copy 0 (the original, `s` unmoved) are
+/// `InvalidInput`.
+///
+/// [`Kernel::pattern_path_aligned_skip`]: crate::Kernel::pattern_path_aligned_skip
+#[cfg_attr(not(feature = "occt"), allow(dead_code))]
+pub(crate) fn path_aligned_placements_skip(
+    plane: &Workplane,
+    path: &[Segment2],
+    count: usize,
+    skip: &[usize],
+) -> Result<(Point3, [f64; 3], Vec<AlignedCopy>), KernelError> {
+    let (origin, dir, copies) = path_aligned_placements(plane, path, count)?;
+    Ok((origin, dir, drop_skipped(copies, skip)?))
 }
 
 /// As [`path_aligned_placements`], with the distance between neighboring
@@ -1255,6 +1286,37 @@ mod tests {
             path_offsets_skip(&xy, &path, 1, &[1]),
             path_offsets_skip(&xy, &path, 0, &[]),
             path_offsets_skip(&xy, &[], 4, &[1]),
+        ] {
+            assert!(matches!(r, Err(KernelError::InvalidInput(_))), "{r:?}");
+        }
+    }
+
+    #[test]
+    fn aligned_skip_drops_named_copies_in_order() {
+        let xy = Workplane::XY;
+        let path = line_then_arc();
+        let all = path_aligned_placements(&xy, &path, 4).unwrap();
+        let skip = |s: &[usize]| path_aligned_placements_skip(&xy, &path, 4, s).unwrap();
+        assert_eq!(skip(&[]), all);
+        let (origin, dir, one) = skip(&[1]);
+        assert_eq!((origin, dir), (all.0, all.1));
+        assert_eq!(one, vec![all.2[0], all.2[2], all.2[3]]);
+        assert_eq!(skip(&[1, 2]).2, vec![all.2[0], all.2[3]]);
+        assert_eq!(skip(&[2, 1, 2]), skip(&[1, 2]));
+        assert_eq!(skip(&[1, 2, 3]).2, vec![(0.0, [0.0; 3])]);
+    }
+
+    #[test]
+    fn aligned_skip_rejects_out_of_range_the_original_and_bad_inputs() {
+        let xy = Workplane::XY;
+        let path = line_then_arc();
+        for r in [
+            path_aligned_placements_skip(&xy, &path, 4, &[0]),
+            path_aligned_placements_skip(&xy, &path, 4, &[4]),
+            path_aligned_placements_skip(&xy, &path, 4, &[2, 0]),
+            path_aligned_placements_skip(&xy, &path, 1, &[1]),
+            path_aligned_placements_skip(&xy, &path, 0, &[]),
+            path_aligned_placements_skip(&xy, &[], 4, &[1]),
         ] {
             assert!(matches!(r, Err(KernelError::InvalidInput(_))), "{r:?}");
         }

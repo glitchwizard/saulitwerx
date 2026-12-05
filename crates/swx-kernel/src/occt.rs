@@ -1372,6 +1372,28 @@ impl Kernel for OcctKernel {
             .collect()
     }
 
+    fn pattern_path_aligned_skip(
+        &self,
+        s: &OcctShape,
+        plane: &Workplane,
+        path: &[Segment2],
+        count: usize,
+        skip: &[usize],
+    ) -> Result<Vec<OcctShape>, KernelError> {
+        let (origin, dir, copies) =
+            crate::pattern::path_aligned_placements_skip(plane, path, count, skip)?;
+        copies
+            .into_iter()
+            .map(|(angle, offset)| {
+                let turned = ffi::transform(&s.0, Transform::Rotate { origin, dir, angle })
+                    .ok_or_else(|| backend("pattern_path_aligned_skip"))?;
+                ffi::transform(&turned, Transform::Translate { offset })
+                    .map(OcctShape)
+                    .ok_or_else(|| backend("pattern_path_aligned_skip"))
+            })
+            .collect()
+    }
+
     fn pattern_path_aligned_spacing(
         &self,
         s: &OcctShape,
@@ -6765,6 +6787,91 @@ mod tests {
             &circle,
             3
         )));
+    }
+
+    #[test]
+    fn aligned_path_pattern_skip_leaves_out_named_copies() {
+        // M6-01m: box 2 × 2 × 2 at the origin, count 4 along the line-then-arc
+        // path (L = 30 + 5π); copy 2 is turned 0.0471976 rad, copy 3 90°.
+        let b = K.make_box([0.0; 3], [2.0, 2.0, 2.0]).unwrap();
+        let (xy, path) = (Workplane::XY, line_then_arc_path());
+        let copies = K
+            .pattern_path_aligned_skip(&b, &xy, &path, 4, &[1])
+            .unwrap();
+        assert_eq!(copies.len(), 3);
+        for c in &copies {
+            assert_volume(K.volume(c).unwrap(), 8.0);
+        }
+        let expected = [
+            [1.0, 1.0, 1.0],
+            [31.4235067, 1.0572024, 1.0],
+            [39.0, 11.0, 1.0],
+        ];
+        for (got, want) in copy_centers(&copies).into_iter().zip(expected) {
+            assert_point(got, want);
+        }
+        let two = K
+            .pattern_path_aligned_skip(&b, &xy, &path, 4, &[1, 2])
+            .unwrap();
+        assert_eq!(two.len(), 2);
+        let centers = copy_centers(&two);
+        assert_point(centers[0], [1.0, 1.0, 1.0]);
+        assert_point(centers[1], [39.0, 11.0, 1.0]);
+        let bb = K.bounding_box(&two[1]).unwrap();
+        assert_point(bb.min, [38.0, 10.0, 0.0]);
+        assert_point(bb.max, [40.0, 12.0, 2.0]);
+        // The input is unchanged.
+        assert_point(K.bounding_box(&b).unwrap().min, [0.0; 3]);
+    }
+
+    #[test]
+    fn aligned_path_pattern_skip_empty_and_duplicates() {
+        let b = K.make_box([0.0; 3], [2.0, 2.0, 2.0]).unwrap();
+        let (xy, path) = (Workplane::XY, line_then_arc_path());
+        let boxes = |copies: Vec<OcctShape>| -> Vec<(Point3, Point3)> {
+            copies
+                .iter()
+                .map(|c| {
+                    let bb = K.bounding_box(c).unwrap();
+                    (bb.min, bb.max)
+                })
+                .collect()
+        };
+        let same = |a: Vec<(Point3, Point3)>, e: Vec<(Point3, Point3)>, tol: f64| {
+            assert_eq!(a.len(), e.len());
+            for ((amin, amax), (emin, emax)) in a.into_iter().zip(e) {
+                for i in 0..3 {
+                    assert!((amin[i] - emin[i]).abs() <= tol, "{amin:?} vs {emin:?}");
+                    assert!((amax[i] - emax[i]).abs() <= tol, "{amax:?} vs {emax:?}");
+                }
+            }
+        };
+        let plain = boxes(K.pattern_path_aligned(&b, &xy, &path, 4).unwrap());
+        let none = boxes(K.pattern_path_aligned_skip(&b, &xy, &path, 4, &[]).unwrap());
+        same(none, plain, 1e-9);
+        let dup = boxes(
+            K.pattern_path_aligned_skip(&b, &xy, &path, 4, &[2, 1, 2])
+                .unwrap(),
+        );
+        let once = boxes(
+            K.pattern_path_aligned_skip(&b, &xy, &path, 4, &[1, 2])
+                .unwrap(),
+        );
+        same(dup, once, 1e-6);
+    }
+
+    #[test]
+    fn aligned_path_pattern_skip_rejects_the_original_and_out_of_range() {
+        let b = K.make_box([0.0; 3], [2.0, 2.0, 2.0]).unwrap();
+        let (xy, path) = (Workplane::XY, line_then_arc_path());
+        for r in [
+            K.pattern_path_aligned_skip(&b, &xy, &path, 4, &[0]),
+            K.pattern_path_aligned_skip(&b, &xy, &path, 4, &[4]),
+            K.pattern_path_aligned_skip(&b, &xy, &path, 0, &[]),
+            K.pattern_path_aligned_skip(&b, &xy, &[], 4, &[]),
+        ] {
+            assert!(matches!(r, Err(KernelError::InvalidInput(_))), "{r:?}");
+        }
     }
 
     /// Checks `p` against expected values with the M6-04a tolerances: 1e-9
