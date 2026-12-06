@@ -1,12 +1,14 @@
 # Factory state
 
-status: running
+status: paused
 issues_per_night: 4
 
 <!-- Set status to "paused" to stop all factory runs immediately. Any other value also stops them. -->
 <!-- issues_per_night caps how many issues the Builder takes per night, across its runs (FACTORY §3). -->
 
 ## Notes for the factory
+
+- 2026-12-06: the owner stopped the project. A similar open-source Rust CAD tool already exists, so the factory is paused indefinitely. Every run stops at the kill switch (§0).
 
 - Owner priority: one Builder run and one Reviewer run a night, each doing the whole night's work. The Builder takes up to `issues_per_night` (4) issues, one after the other (FACTORY §3); the Reviewer then reviews and merges them (§4).
 - Current focus: M3 Part features, in roadmap order.
